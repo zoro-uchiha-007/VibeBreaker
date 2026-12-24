@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
@@ -352,6 +354,101 @@ async def scan_code_zip(
         registry=registry,
         mode="zip",
         target_label=Path(filename).name,
+        context=ScanContext(mode="zip", target_path=extract_dir),
+        owner_session_hash=session_hash,
+        client_ip=client_ip,
+        cleanup_path=temp_root,
+    )
+    return _to_detail(scan)
+
+
+def _validate_relative_upload_path(rel_path: str, base_resolved: Path) -> Path:
+    if not rel_path or "\x00" in rel_path:
+        raise UnsafeArchiveError("Invalid file path in folder upload.")
+    normalized = rel_path.replace("\\", "/").lstrip()
+    if normalized.startswith("/") or re.match(r"^[A-Za-z]:", normalized):
+        raise UnsafeArchiveError(f"Absolute path blocked in folder upload: {rel_path}")
+    parts = normalized.split("/")
+    if any(p in ("..", ".") or p == "" for p in parts):
+        raise UnsafeArchiveError(f"Path traversal or invalid segment blocked: {rel_path}")
+    target = (base_resolved / normalized).resolve()
+    if base_resolved != target and base_resolved not in target.parents:
+        raise UnsafeArchiveError(f"Path traversal blocked: {rel_path}")
+    return target
+
+
+@router.post(
+    "/folder",
+    response_model=ScanDetailOut,
+    dependencies=[Depends(enforce_same_origin), Depends(enforce_rate_limit)],
+)
+async def scan_code_folder(
+    request: Request,
+    response: Response,
+    files: list[UploadFile] = File(...),
+    paths: str = Form(...),
+    folder_name: str = Form("folder-upload"),
+    db: Session = Depends(get_db),
+):
+    purge_expired_scans(db)
+    session_hash = ensure_session_hash(request, response)
+    client_ip = request.client.host if request.client else "unknown"
+
+    try:
+        rel_paths = json.loads(paths)
+        if not isinstance(rel_paths, list) or len(rel_paths) != len(files):
+            raise UnsafeArchiveError("Folder upload metadata mismatch (paths must match files).")
+    except (json.JSONDecodeError, UnsafeArchiveError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if len(files) > settings.max_extracted_files:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Folder exceeds max allowed file count ({settings.max_extracted_files}).",
+        )
+
+    temp_root = make_scan_temp_dir("vb_dir_")
+    extract_dir = temp_root / "src"
+    extract_dir.mkdir(parents=True, exist_ok=True)
+    extract_resolved = extract_dir.resolve()
+    total_bytes = 0
+
+    try:
+        for upload, raw_rel in zip(files, rel_paths):
+            target = _validate_relative_upload_path(str(raw_rel), extract_resolved)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with open(target, "wb") as out:
+                while True:
+                    chunk = await upload.read(65536)
+                    if not chunk:
+                        break
+                    total_bytes += len(chunk)
+                    if total_bytes > settings.max_extracted_bytes:
+                        raise UnsafeArchiveError(
+                            f"Folder exceeds max allowed size ({settings.max_extracted_bytes // (1024 * 1024)} MB)."
+                        )
+                    out.write(chunk)
+    except UnsafeArchiveError as exc:
+        cleanup_dir(temp_root)
+        log_audit(
+            db,
+            event_type="scan_folder",
+            status="rejected",
+            target=folder_name[:200],
+            client_ip=client_ip,
+            details={"reason": str(exc)},
+        )
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        cleanup_dir(temp_root)
+        raise
+
+    safe_label = Path(folder_name.replace("\\", "/")).name or "folder-upload"
+    scan = run_scan_pipeline(
+        db=db,
+        registry=registry,
+        mode="zip",
+        target_label=f"{safe_label} (folder)",
         context=ScanContext(mode="zip", target_path=extract_dir),
         owner_session_hash=session_hash,
         client_ip=client_ip,

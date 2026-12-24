@@ -90,6 +90,24 @@ export async function uploadZipScan(file: File): Promise<ScanDetail> {
   return res.json();
 }
 
+export async function uploadFolderScan(
+  entries: { file: File; relativePath: string }[],
+  folderName: string
+): Promise<ScanDetail> {
+  const form = new FormData();
+  form.append("folder_name", folderName);
+  form.append("paths", JSON.stringify(entries.map((e) => e.relativePath)));
+  for (const entry of entries) {
+    form.append("files", entry.file, entry.file.name);
+  }
+  const res = await fetch("/api/scans/folder", { method: "POST", body: form });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Folder scan failed." }));
+    throw new Error(err.detail || "Folder scan failed.");
+  }
+  return res.json();
+}
+
 export async function submitGithubScan(repoUrl: string): Promise<ScanDetail> {
   const res = await fetch("/api/scans/github", {
     method: "POST",

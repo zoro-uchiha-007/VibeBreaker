@@ -58,9 +58,9 @@ test.describe("VibeBreaker E2E (isolated temp DB, headless Chromium)", () => {
     await page.getByRole("button", { name: "Scan public repository" }).click();
     await expect(page.getByText(/Only public GitHub/i)).toBeVisible();
 
-    // Click "New Scan" in header -> must reset to Upload ZIP tab & clear error
+    // Click "New Scan" in header -> must reset to Upload ZIP or Folder tab & clear error
     await page.getByRole("link", { name: "New Scan" }).click();
-    await expect(page.getByText("Click to choose a .zip archive")).toBeVisible();
+    await expect(page.getByText(/Drag & drop a \.zip archive or project folder/i)).toBeVisible();
     await expect(page.getByText(/Only public GitHub/i)).toHaveCount(0);
 
     await page.screenshot({ path: path.join(SHOT_DIR, "01-home-reset.png"), fullPage: true });
