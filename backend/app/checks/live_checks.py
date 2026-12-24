@@ -14,7 +14,7 @@ from app.core.ssrf import FetcherFunc, SSRFBlockedError, SafeHTTPResponse, safe_
 
 SCRIPT_SRC_RE = re.compile(r'<script[^>]+src=["\']([^"\']+)["\']', re.IGNORECASE)
 ENV_CONTENT_RE = re.compile(r"(?m)^[A-Z][A-Z0-9_]{2,}\s*=\s*.+")
-MAX_JS_BUNDLES = 10
+MAX_JS_BUNDLES = 20
 MAX_BUNDLE_BYTES = 2 * 1024 * 1024
 
 
