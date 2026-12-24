@@ -113,6 +113,8 @@ def run_semgrep_check(
         "--json",
         "--no-git-ignore",
         "--metrics=off",
+        "--disable-version-check",
+        "-j", "1",
         "--quiet",
         str(target_path),
     ]
@@ -255,8 +257,12 @@ def run_semgrep_check(
         )
 
     errors = data.get("errors") or []
+    skipped_paths = (data.get("paths") or {}).get("skipped") or []
     note = f"Semgrep analysed {files_analysed} file(s) with local rule set ({rule_filename})."
     status = "ran"
+    if skipped_paths:
+        status = "partial"
+        note += f" Semgrep skipped {len(skipped_paths)} file(s)."
     if unsup_count:
         status = "partial"
         note += f" Skipped {unsup_count} unsupported code file(s) ({', '.join(unsup_exts)})."

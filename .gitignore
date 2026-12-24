@@ -13,6 +13,7 @@
 # Temporary scan uploads / clones
 tmp_scans/
 backend/tmp_scans/
+backend/tmp_scans_test/
 
 # Python
 backend/.venv/

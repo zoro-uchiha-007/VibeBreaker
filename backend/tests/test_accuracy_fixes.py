@@ -99,3 +99,44 @@ def test_score_breakdown_includes_coverage_and_incomplete_label():
     assert score == 100
     assert breakdown["coverage"]["not_checked"] == ["dependencies"]
     assert "incomplete coverage" in breakdown["score_label"].lower()
+
+
+def test_truncated_or_skipped_files_mark_checks_partial_with_count(tmp_path: Path, monkeypatch):
+    # 1. Client env check skips > 1 MB file -> SecretsCheck must be partial and state how many were skipped
+    from app.checks.secrets import SecretsCheck
+    from app.core import semgrep_runner
+
+    (tmp_path / "big.ts").write_text("x" * 1_100_000, encoding="utf-8")
+    (tmp_path / "small.ts").write_text("export const ok = 1;\n", encoding="utf-8")
+    sec_res = SecretsCheck().run(ScanContext(mode="zip", target_path=tmp_path))
+    assert sec_res.status == "partial"
+    assert "skipped 1 file(s)" in sec_res.note.lower()
+
+    # 2. Semgrep paths.skipped -> must mark partial and state how many files were skipped
+    class FakeSemgrepProc:
+        returncode = 0
+        stdout = json.dumps({
+            "results": [],
+            "errors": [],
+            "paths": {
+                "scanned": [str(tmp_path / "small.ts")],
+                "skipped": [{"path": str(tmp_path / "big.ts"), "reason": "exceeded_size_limit"}],
+            },
+        })
+        stderr = ""
+
+    monkeypatch.setattr(semgrep_runner, "find_tool", lambda name: "semgrep")
+    monkeypatch.setattr(semgrep_runner.subprocess, "run", lambda *a, **kw: FakeSemgrepProc())
+    sg_res = semgrep_runner.run_semgrep_check(
+        check_id="injection_xss",
+        check_name="SQL Injection & XSS Patterns",
+        rule_filename="injection_xss.yml",
+        target_path=tmp_path,
+        default_severity="high",
+        default_confidence="high",
+        explanation_fallback="expl",
+        fix_fallback="fix",
+    )
+    assert sg_res.status == "partial"
+    assert "skipped 1 file(s)" in sg_res.note.lower()
+

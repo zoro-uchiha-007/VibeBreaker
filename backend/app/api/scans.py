@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
@@ -435,7 +436,8 @@ async def scan_code_zip(
         cleanup_dir(temp_root)
         raise
 
-    scan = run_scan_pipeline(
+    scan = await run_in_threadpool(
+        run_scan_pipeline,
         db=db,
         registry=registry,
         mode="zip",
@@ -530,7 +532,8 @@ async def scan_code_folder(
         raise
 
     safe_label = Path(folder_name.replace("\\", "/")).name or "folder-upload"
-    scan = run_scan_pipeline(
+    scan = await run_in_threadpool(
+        run_scan_pipeline,
         db=db,
         registry=registry,
         mode="zip",

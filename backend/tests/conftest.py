@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import hashlib
+import shutil
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -11,6 +13,7 @@ from sqlalchemy.orm import sessionmaker
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND_DIR))
 
+from app.config import settings
 from app.db import database as db_mod
 from app.main import app
 
@@ -31,10 +34,17 @@ def _file_digest(path: Path) -> str | None:
 @pytest.fixture(scope="session", autouse=True)
 def isolate_test_database(tmp_path_factory):
     """
-    Redirect all backend tests to a temporary SQLite database and verify
+    Redirect all backend tests to a temporary SQLite database and an isolated
+    per-run temp scan directory so concurrent runs never collide, and verify
     that the real development database (`backend/vibebreaker.db`) is untouched.
     """
     real_digest_before = _file_digest(REAL_DB_PATH)
+
+    orig_temp_dir = settings.temp_dir
+    run_id = uuid.uuid4().hex[:10]
+    test_temp_dir = BACKEND_DIR / "tmp_scans_test" / f"pytest_{run_id}"
+    test_temp_dir.mkdir(parents=True, exist_ok=True)
+    settings.temp_dir = str(test_temp_dir)
 
     temp_db_path = tmp_path_factory.mktemp("vb_test_db") / "test_vibebreaker.db"
     test_engine = create_engine(
@@ -78,6 +88,8 @@ def isolate_test_database(tmp_path_factory):
         test_engine.dispose()
         db_mod.engine = orig_engine
         db_mod.SessionLocal = orig_session_local
+        settings.temp_dir = orig_temp_dir
+        shutil.rmtree(test_temp_dir, ignore_errors=True)
 
         real_digest_after = _file_digest(REAL_DB_PATH)
         assert real_digest_after == real_digest_before, (

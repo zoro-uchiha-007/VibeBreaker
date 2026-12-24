@@ -201,10 +201,10 @@ class SecretsCheck(CheckBase):
                     pass
 
         # Gap check: server-only secret names exposed via frontend public env prefixes
-        gap_findings = self._scan_client_exposed_env_names(context.target_path)
+        gap_findings, skipped_large = self._scan_client_exposed_env_names(context.target_path)
         findings.extend(gap_findings)
 
-        if gitleaks_ran:
+        if gitleaks_ran and skipped_large == 0:
             return CheckResult(
                 check_id=self.id,
                 check_name=self.name,
@@ -214,18 +214,25 @@ class SecretsCheck(CheckBase):
                 findings=findings,
             )
 
+        notes = [gitleaks_note]
+        if skipped_large:
+            notes.append(f"Client env check skipped {skipped_large} file(s) exceeding 1 MB.")
+        if not gitleaks_ran:
+            notes.append("Only public frontend env-var name gap check ran.")
+
         return CheckResult(
             check_id=self.id,
             check_name=self.name,
             status="partial",
-            tool_used="client-env-check",
-            note=f"{gitleaks_note} Only public frontend env-var name gap check ran.",
+            tool_used="gitleaks + client-env-check" if gitleaks_ran else "client-env-check",
+            note=" ".join(n for n in notes if n),
             findings=findings,
         )
 
-    def _scan_client_exposed_env_names(self, root: Path) -> list[FindingDraft]:
+    def _scan_client_exposed_env_names(self, root: Path) -> tuple[list[FindingDraft], int]:
         results: list[FindingDraft] = []
         seen: set[str] = set()
+        skipped_large = 0
 
         for dirpath, dirnames, filenames in os.walk(root):
             dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
@@ -234,6 +241,7 @@ class SecretsCheck(CheckBase):
                 if fpath.suffix.lower() not in TEXT_EXTS and not filename.startswith(".env"):
                     continue
                 if fpath.stat().st_size > 1_000_000:
+                    skipped_large += 1
                     continue
                 try:
                     content = fpath.read_text(encoding="utf-8", errors="ignore")
@@ -286,4 +294,4 @@ class SecretsCheck(CheckBase):
                                 metadata={"env_var": var_name},
                             )
                         )
-        return results
+        return results, skipped_large

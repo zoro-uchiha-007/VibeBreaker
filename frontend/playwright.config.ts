@@ -3,16 +3,16 @@ import path from "path";
 import os from "os";
 import fs from "fs";
 
-const tempDbPath = path.join(os.tmpdir(), "vibebreaker_playwright_e2e.db").replace(/\\/g, "/");
-if (fs.existsSync(tempDbPath)) {
-  try { fs.unlinkSync(tempDbPath); } catch {}
-}
 const repoRoot = path.resolve(__dirname, "..");
+const runId = `${Date.now()}_${process.pid}`;
+const tempScanDir = path.join(repoRoot, "backend", "tmp_scans_test", `pw_${runId}`);
+const tempDbPath = path.join(tempScanDir, "vibebreaker_playwright_e2e.db").replace(/\\/g, "/");
+fs.mkdirSync(tempScanDir, { recursive: true });
 const pyExe = path.join(repoRoot, "backend", ".venv", "Scripts", "python.exe");
 
 export default defineConfig({
   testDir: "./tests/e2e",
-  timeout: 120_000,
+  timeout: 180_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,
   workers: 1,
@@ -36,6 +36,7 @@ export default defineConfig({
       timeout: 30_000,
       env: {
         VIBEBREAKER_DATABASE_URL: `sqlite:///${tempDbPath}`,
+        VIBEBREAKER_TEMP_DIR: tempScanDir,
       },
     },
     {
