@@ -59,6 +59,32 @@ class GitHubScanRequest(BaseModel):
     repo_url: str = Field(..., min_length=15, max_length=300, description="Public https://github.com/<owner>/<repo> URL")
 
 
+class LiveScanRequest(BaseModel):
+    url: str = Field(..., min_length=8, max_length=500, description="Verified https:// or http:// target URL")
+
+
+class VerifyStartRequest(BaseModel):
+    domain: str = Field(..., min_length=3, max_length=255)
+    method: str = Field(..., pattern="^(dns_txt|well_known)$")
+
+
+class DomainVerificationOut(BaseModel):
+    id: str
+    domain: str
+    method: str
+    token: str
+    instruction: str
+    verified: bool
+    verified_at: datetime | None = None
+    expires_at: datetime | None = None
+    created_at: datetime
+
+
+class VerifyCheckResultOut(BaseModel):
+    verification: DomainVerificationOut
+    message: str
+
+
 class HealthOut(BaseModel):
     status: str
     app: str

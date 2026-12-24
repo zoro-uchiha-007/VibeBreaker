@@ -67,6 +67,7 @@ class DomainVerification(Base):
     __tablename__ = "domain_verifications"
 
     id = Column(String(36), primary_key=True, default=_uuid)
+    owner_session_hash = Column(String(64), nullable=True, index=True)
     domain = Column(String(255), nullable=False, index=True)
     method = Column(String(24), nullable=False)  # dns_txt | well_known
     token = Column(String(128), nullable=False)

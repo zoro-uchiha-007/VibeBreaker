@@ -1,4 +1,11 @@
-import type { CoverageMap, HealthInfo, ScanDetail, ScanSummary } from "./types";
+import type {
+  CoverageMap,
+  DomainVerification,
+  HealthInfo,
+  ScanDetail,
+  ScanSummary,
+  VerifyCheckResult,
+} from "./types";
 
 export function hasIncompleteCoverage(cov: CoverageMap | null | undefined): boolean {
   if (!cov) return true;
@@ -158,6 +165,50 @@ export async function deleteMyHistoryApi(): Promise<{ deleted_scans: number }> {
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: "Failed to delete history." }));
     throw new Error(err.detail || "Failed to delete history.");
+  }
+  return res.json();
+}
+
+export async function submitLiveScan(url: string): Promise<ScanDetail> {
+  const res = await fetch("/api/scans/live", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Live scan failed." }));
+    throw new Error(err.detail || "Live scan failed.");
+  }
+  return res.json();
+}
+
+export async function fetchVerifications(): Promise<DomainVerification[]> {
+  const res = await fetch("/api/verify", { cache: "no-store" });
+  if (!res.ok) throw new Error("Failed to load domain verifications.");
+  return res.json();
+}
+
+export async function startVerificationApi(
+  domain: string,
+  method: "dns_txt" | "well_known"
+): Promise<DomainVerification> {
+  const res = await fetch("/api/verify/start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ domain, method }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Failed to start verification." }));
+    throw new Error(err.detail || "Failed to start verification.");
+  }
+  return res.json();
+}
+
+export async function checkVerificationApi(id: string): Promise<VerifyCheckResult> {
+  const res = await fetch(`/api/verify/${encodeURIComponent(id)}/check`, { method: "POST" });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Verification check failed." }));
+    throw new Error(err.detail || "Verification check failed.");
   }
   return res.json();
 }

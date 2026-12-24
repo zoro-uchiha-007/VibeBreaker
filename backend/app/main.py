@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.scans import router as scans_router
+from app.api.verify import router as verify_router
 from app.config import settings
 from app.core.session import ALLOWED_ORIGINS, purge_expired_scans
 from app.core.tools import find_tool
@@ -57,6 +58,7 @@ app.add_middleware(
 )
 
 app.include_router(scans_router)
+app.include_router(verify_router)
 
 
 @app.get("/api/health", response_model=HealthOut, tags=["system"])

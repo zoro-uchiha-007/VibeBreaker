@@ -14,7 +14,8 @@ import {
   Info,
   Shield,
 } from "lucide-react";
-import { fetchHealth, submitGithubScan, uploadFolderScan, uploadZipScan } from "@/lib/api";
+import Link from "next/link";
+import { fetchHealth, submitGithubScan, submitLiveScan, uploadFolderScan, uploadZipScan } from "@/lib/api";
 import type { HealthInfo } from "@/lib/types";
 
 type Tab = "upload" | "github" | "live";
@@ -118,6 +119,7 @@ export default function HomePage() {
   const [folderSummary, setFolderSummary] = useState<FolderSummary | null>(null);
   const [dragging, setDragging] = useState(false);
   const [repoUrl, setRepoUrl] = useState("");
+  const [liveUrl, setLiveUrl] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [stageIdx, setStageIdx] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -147,6 +149,7 @@ export default function HomePage() {
       setFolderSummary(null);
       setDragging(false);
       setRepoUrl("");
+      setLiveUrl("");
       setError(null);
       setSubmitting(false);
       if (zipInputRef.current) zipInputRef.current.value = "";
@@ -259,6 +262,24 @@ export default function HomePage() {
     }
   }
 
+  async function handleLiveSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!liveUrl.trim()) {
+      setError("Enter a verified http:// or https:// URL.");
+      return;
+    }
+    setError(null);
+    setSubmitting(true);
+    try {
+      const report = await submitLiveScan(liveUrl.trim());
+      router.push(`/scans/${report.id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Live scan failed.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   const skippedList = folderSummary ? Object.entries(folderSummary.skippedByDir) : [];
 
   return (
@@ -335,9 +356,6 @@ export default function HomePage() {
             >
               <Globe className="h-4 w-4" aria-hidden="true" />
               Live URL
-              <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
-                Phase 4
-              </span>
             </button>
           </div>
 
@@ -539,19 +557,45 @@ export default function HomePage() {
           )}
 
           {tab === "live" && (
-            <div className="rounded-lg border border-slate-700 bg-[#0A0E14] p-5 text-sm text-slate-200">
-              <p className="font-display font-semibold text-slate-50">
-                Live URL scanning arrives in Phase 4
-              </p>
-              <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
-                Requires domain ownership verification (DNS TXT record or{" "}
-                <code className="rounded bg-slate-800 px-1 py-0.5 font-mono text-slate-200">
-                  /.well-known/
-                </code>{" "}
-                file), IP-pinned SSRF protection on every redirect, non-destructive header/CORS/exposure
-                checks, and secret scanning of same-origin JS bundles.
-              </p>
-            </div>
+            <form onSubmit={handleLiveSubmit} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="live-scan-url"
+                  className="mb-1.5 block text-xs font-medium text-slate-200"
+                >
+                  Verified live application URL
+                </label>
+                <input
+                  id="live-scan-url"
+                  type="url"
+                  required
+                  value={liveUrl}
+                  onChange={(e) => setLiveUrl(e.target.value)}
+                  placeholder="https://app.example.com"
+                  className="w-full rounded-lg border border-slate-700 bg-[#0A0E14] px-3.5 py-2.5 font-mono text-sm text-slate-100 placeholder-slate-400 focus:border-lime-400"
+                />
+                <p className="mt-1.5 text-xs text-slate-400">
+                  Non-destructive checks only (`/.env`, `/.git/HEAD`, CORS, security headers, same-origin
+                  JS bundle secrets). Private/internal IPs are blocked on every redirect.{" "}
+                  <Link href="/verify" className="text-lime-300 underline hover:text-lime-200">
+                    Verify domain ownership first
+                  </Link>
+                  .
+                </p>
+              </div>
+              <button
+                type="submit"
+                disabled={submitting || !liveUrl.trim()}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-lime-400 px-4 py-3 text-sm font-semibold text-slate-950 transition hover:bg-lime-300 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {submitting ? (
+                  <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
+                ) : (
+                  <Globe className="h-4 w-4" aria-hidden="true" />
+                )}
+                {submitting ? "Running live checks..." : "Run non-destructive live scan"}
+              </button>
+            </form>
           )}
         </div>
 

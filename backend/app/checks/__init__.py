@@ -9,6 +9,7 @@ from app.checks.client_trust import ClientTrustCheck
 from app.checks.webhooks import WebhooksCheck
 from app.checks.injection_xss import InjectionXssCheck
 from app.checks.rate_limiting import RateLimitingCheck
+from app.checks.live_checks import LiveExposureAndBundlesCheck, LiveHeadersCorsCheck
 
 
 def build_default_registry() -> CheckRegistry:
@@ -23,4 +24,7 @@ def build_default_registry() -> CheckRegistry:
     registry.register(WebhooksCheck())
     registry.register(InjectionXssCheck())
     registry.register(RateLimitingCheck())
+    # Phase 4 live checks (non-destructive, IP-pinned SSRF-safe)
+    registry.register(LiveExposureAndBundlesCheck())
+    registry.register(LiveHeadersCorsCheck())
     return registry

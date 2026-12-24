@@ -101,3 +101,20 @@ export interface HealthInfo {
   tools: Record<string, boolean>;
   single_user_localhost_only: boolean;
 }
+
+export interface DomainVerification {
+  id: string;
+  domain: string;
+  method: "dns_txt" | "well_known";
+  token: string;
+  instruction: string;
+  verified: boolean;
+  verified_at: string | null;
+  expires_at: string | null;
+  created_at: string;
+}
+
+export interface VerifyCheckResult {
+  verification: DomainVerification;
+  message: string;
+}

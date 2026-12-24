@@ -46,6 +46,12 @@ def init_db() -> None:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE scans ADD COLUMN owner_session_hash VARCHAR(64)"))
                 conn.execute(text("CREATE INDEX IF NOT EXISTS ix_scans_owner_session_hash ON scans (owner_session_hash)"))
+    if insp.has_table("domain_verifications"):
+        cols = {c["name"] for c in insp.get_columns("domain_verifications")}
+        if "owner_session_hash" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE domain_verifications ADD COLUMN owner_session_hash VARCHAR(64)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_domain_verifications_owner_session_hash ON domain_verifications (owner_session_hash)"))
 
 
 def get_db() -> Generator[Session, None, None]:

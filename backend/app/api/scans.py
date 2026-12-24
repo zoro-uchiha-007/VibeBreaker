@@ -30,11 +30,15 @@ from app.core.session import (
     purge_expired_scans,
 )
 from app.db.database import get_db
-from app.db.models import Finding, Scan
+from urllib.parse import urlparse
+
+from app.core.ssrf import SSRFBlockedError, validate_and_resolve_host
+from app.db.models import DomainVerification, Finding, Scan
 from app.models.schemas import (
     DismissFindingRequest,
     FindingOut,
     GitHubScanRequest,
+    LiveScanRequest,
     ScanDetailOut,
     ScanSummaryOut,
 )
@@ -511,5 +515,81 @@ def scan_github_repo(
         owner_session_hash=session_hash,
         client_ip=client_ip,
         cleanup_path=temp_root,
+    )
+    return _to_detail(scan)
+
+
+@router.post(
+    "/live",
+    response_model=ScanDetailOut,
+    dependencies=[Depends(enforce_same_origin), Depends(enforce_rate_limit)],
+)
+def scan_live_url(
+    payload: LiveScanRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    purge_expired_scans(db)
+    session_hash = ensure_session_hash(request, response)
+    client_ip = request.client.host if request.client else "unknown"
+    target_url = payload.url.strip()
+
+    parsed = urlparse(target_url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise HTTPException(status_code=400, detail="Enter a valid http:// or https:// URL.")
+    domain = parsed.hostname.lower().rstrip(".")
+
+    # Require unexpired verified ownership belonging to THIS browser session
+    now = datetime.now(timezone.utc)
+    verified = (
+        db.query(DomainVerification)
+        .filter(
+            DomainVerification.owner_session_hash == session_hash,
+            DomainVerification.domain == domain,
+            DomainVerification.verified == True,  # noqa: E712
+        )
+        .all()
+    )
+    active_verif = [
+        v for v in verified
+        if v.expires_at is None or (v.expires_at.replace(tzinfo=timezone.utc) if v.expires_at.tzinfo is None else v.expires_at) > now
+    ]
+    if not active_verif:
+        log_audit(
+            db,
+            event_type="scan_live",
+            status="rejected",
+            target=target_url,
+            client_ip=client_ip,
+            details={"reason": "domain_not_verified", "domain": domain},
+        )
+        raise HTTPException(
+            status_code=403,
+            detail=f"Domain '{domain}' is not verified for this browser session. Verify ownership at /verify first.",
+        )
+
+    # Pre-validate SSRF before starting the live scan pipeline
+    try:
+        validate_and_resolve_host(target_url)
+    except SSRFBlockedError as exc:
+        log_audit(
+            db,
+            event_type="scan_live",
+            status="rejected",
+            target=target_url,
+            client_ip=client_ip,
+            details={"reason": f"ssrf_blocked: {exc}"},
+        )
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    scan = run_scan_pipeline(
+        db=db,
+        registry=registry,
+        mode="live",
+        target_label=target_url,
+        context=ScanContext(mode="live", target_url=target_url),
+        owner_session_hash=session_hash,
+        client_ip=client_ip,
     )
     return _to_detail(scan)
