@@ -12,6 +12,7 @@ import {
   AlertTriangle,
   Info,
   Download,
+  RefreshCw,
 } from "lucide-react";
 import { CoverageBadges } from "@/components/CoverageBadges";
 import { FindingGroupCard, type FindingGroup } from "@/components/FindingGroupCard";
@@ -399,47 +400,115 @@ export default function ScanReportPage() {
               aria-label="Compare scan selector"
               value={compareId}
               onChange={(e) => setCompareId(e.target.value)}
-              className="max-w-xs rounded-md border border-slate-700 bg-[#0A0E14] px-2.5 py-1.5 font-mono text-xs text-slate-100"
+              className="max-w-md rounded-md border border-slate-700 bg-[#0A0E14] px-2.5 py-1.5 font-mono text-xs text-slate-100"
             >
               <option value="">Select previous scan...</option>
               {otherScans.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.target_label} ({s.score ?? "—"}/100)
+                  {s.target_label} · {s.score ?? "—"}/100 · {new Date(s.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                 </option>
               ))}
             </select>
           </div>
 
           {diff && (
-            <div className="grid gap-3 text-xs sm:grid-cols-4">
-              <div className="rounded-lg border border-slate-800 bg-[#0A0E14] p-3">
-                <div className="text-slate-400">Score delta</div>
-                <div className="mt-1 font-display text-xl font-bold tabular-nums text-slate-100">
-                  {diff.score_delta === null
-                    ? "—"
-                    : diff.score_delta > 0
-                    ? `+${diff.score_delta}`
-                    : `${diff.score_delta}`}
+            <div className="space-y-3">
+              <div className="grid gap-3 text-xs sm:grid-cols-4">
+                <div className="rounded-lg border border-slate-800 bg-[#0A0E14] p-3">
+                  <div className="text-slate-400">Score delta</div>
+                  <div className="mt-1 font-display text-xl font-bold tabular-nums text-slate-100">
+                    {diff.score_delta === null
+                      ? "—"
+                      : diff.score_delta > 0
+                      ? `+${diff.score_delta}`
+                      : `${diff.score_delta}`}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-lime-400/35 bg-lime-400/10 p-3">
+                  <div className="text-lime-200">Fixed</div>
+                  <div className="mt-1 font-display text-xl font-bold tabular-nums text-lime-300">
+                    {diff.fixed_count}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-rose-400/35 bg-rose-500/10 p-3">
+                  <div className="text-rose-200">New</div>
+                  <div className="mt-1 font-display text-xl font-bold tabular-nums text-rose-300">
+                    {diff.new_count}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-700 bg-[#0A0E14] p-3">
+                  <div className="text-slate-300">Remaining</div>
+                  <div className="mt-1 font-display text-xl font-bold tabular-nums text-slate-100">
+                    {diff.remaining_count}
+                  </div>
                 </div>
               </div>
-              <div className="rounded-lg border border-lime-400/35 bg-lime-400/10 p-3">
-                <div className="text-lime-200">Fixed</div>
-                <div className="mt-1 font-display text-xl font-bold tabular-nums text-lime-300">
-                  {diff.fixed_count}
+
+              <p className="text-xs text-slate-300">
+                Previous scan had{" "}
+                <strong className="tabular-nums text-slate-100">
+                  {diff.fixed_count + diff.remaining_count}
+                </strong>{" "}
+                issue(s): <strong className="text-lime-300">{diff.fixed_count} fixed</strong>,{" "}
+                <strong className="text-rose-300">{diff.new_count} new</strong>, and{" "}
+                <strong className="text-slate-100">{diff.remaining_count} still open</strong>.
+                {diff.score_delta === 0 && diff.fixed_count > 0 && diff.remaining_count > 0 && (
+                  <span className="text-amber-200">
+                    {" "}Score didn&apos;t move yet because a remaining Critical issue caps the score at 59.
+                  </span>
+                )}
+              </p>
+
+              <details className="group rounded-lg border border-slate-800 bg-[#0A0E14] text-xs">
+                <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-slate-300 hover:text-lime-300">
+                  <span>Show exact items (Fixed / New / Remaining)</span>
+                  <ChevronDown className="h-3.5 w-3.5 transition group-open:rotate-180" aria-hidden="true" />
+                </summary>
+                <div className="space-y-3 border-t border-slate-800 px-3 py-2.5">
+                  {diff.fixed.length > 0 && (
+                    <div>
+                      <div className="mb-1 font-mono text-[11px] font-semibold uppercase text-lime-300">
+                        Fixed ({diff.fixed.length})
+                      </div>
+                      <ul className="space-y-1 text-slate-200">
+                        {diff.fixed.map((f) => (
+                          <li key={f.id} className="truncate">
+                            ✓ {f.title} <span className="font-mono text-slate-400">({f.location})</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {diff.new.length > 0 && (
+                    <div>
+                      <div className="mb-1 font-mono text-[11px] font-semibold uppercase text-rose-300">
+                        New ({diff.new.length})
+                      </div>
+                      <ul className="space-y-1 text-slate-200">
+                        {diff.new.map((f) => (
+                          <li key={f.id} className="truncate">
+                            + {f.title} <span className="font-mono text-slate-400">({f.location})</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {diff.remaining.length > 0 && (
+                    <div>
+                      <div className="mb-1 font-mono text-[11px] font-semibold uppercase text-amber-200">
+                        Remaining ({diff.remaining.length})
+                      </div>
+                      <ul className="space-y-1 text-slate-200">
+                        {diff.remaining.map((f) => (
+                          <li key={f.id} className="truncate">
+                            • {f.title} <span className="font-mono text-slate-400">({f.location})</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
-              </div>
-              <div className="rounded-lg border border-rose-400/35 bg-rose-500/10 p-3">
-                <div className="text-rose-200">New</div>
-                <div className="mt-1 font-display text-xl font-bold tabular-nums text-rose-300">
-                  {diff.new_count}
-                </div>
-              </div>
-              <div className="rounded-lg border border-slate-700 bg-[#0A0E14] p-3">
-                <div className="text-slate-300">Remaining</div>
-                <div className="mt-1 font-display text-xl font-bold tabular-nums text-slate-100">
-                  {diff.remaining_count}
-                </div>
-              </div>
+              </details>
             </div>
           )}
         </section>

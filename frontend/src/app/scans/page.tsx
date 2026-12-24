@@ -2,9 +2,17 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, FileArchive, Github, Globe, Loader2, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowRight, FileArchive, Github, Globe, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { CoverageBadges } from "@/components/CoverageBadges";
-import { deleteMyHistoryApi, fetchScans, scoreTone } from "@/lib/api";
+import {
+  deleteMyHistoryApi,
+  fetchScanProgress,
+  fetchScans,
+  scoreTone,
+  startGithubScanAsync,
+  submitLiveScan,
+} from "@/lib/api";
 import type { ScanSummary } from "@/lib/types";
 
 const MODE_ICON = {
@@ -14,10 +22,47 @@ const MODE_ICON = {
 };
 
 export default function ScansHistoryPage() {
+  const router = useRouter();
   const [scans, setScans] = useState<ScanSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [rescanId, setRescanId] = useState<string | null>(null);
+  const [rescanPct, setRescanPct] = useState<number | null>(null);
+
+  async function handleRescan(scan: ScanSummary) {
+    setError(null);
+    setRescanId(scan.id);
+    setRescanPct(null);
+    try {
+      if (scan.mode === "live") {
+        const report = await submitLiveScan(scan.target_label);
+        router.push(`/scans/${report.id}`);
+        return;
+      }
+      if (scan.mode === "github") {
+        const started = await startGithubScanAsync(scan.target_label);
+        setRescanPct(0);
+        while (true) {
+          await new Promise((r) => setTimeout(r, 1200));
+          const prog = await fetchScanProgress(started.scan_id);
+          setRescanPct(prog.percent);
+          if (prog.status === "completed") {
+            router.push(`/scans/${started.scan_id}`);
+            return;
+          }
+          if (prog.status === "failed") {
+            throw new Error(prog.error_message || "GitHub rescan failed.");
+          }
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Rescan failed.");
+    } finally {
+      setRescanId(null);
+      setRescanPct(null);
+    }
+  }
 
   async function handleDeleteHistory() {
     if (!window.confirm("Delete all scans in your private browser history? This cannot be undone.")) {
@@ -103,12 +148,11 @@ export default function ScansHistoryPage() {
             const showAdjusted = scan.dismissed_count > 0 && scan.adjusted_score !== null;
 
             return (
-              <Link
+              <div
                 key={scan.id}
-                href={`/scans/${scan.id}`}
                 className="flex flex-col gap-4 rounded-xl border border-borderSubtle bg-panel p-4 transition hover:border-lime-400/40 hover:bg-panelElevated sm:flex-row sm:items-center sm:justify-between"
               >
-                <div className="min-w-0 space-y-2">
+                <Link href={`/scans/${scan.id}`} className="min-w-0 flex-1 space-y-2">
                   <div className="flex items-center gap-2">
                     <Icon className="h-4 w-4 shrink-0 text-lime-400" aria-hidden="true" />
                     <span className="truncate font-mono text-sm font-medium text-slate-50">
@@ -139,39 +183,69 @@ export default function ScansHistoryPage() {
                   ) : (
                     <CoverageBadges coverage={scan.coverage} />
                   )}
-                </div>
+                </Link>
 
-                <div className="flex shrink-0 items-center gap-4">
-                  <div className="text-right">
-                    {scan.status === "failed" ? (
-                      <div className="inline-flex items-center gap-2 rounded-lg border border-rose-400/45 bg-rose-500/15 px-3 py-1.5">
-                        <span className="font-mono text-sm font-semibold text-rose-200">
-                          Failed
-                        </span>
-                      </div>
-                    ) : (
-                      <>
-                        <div className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 ${tone.badge}`}>
-                          <span className={`font-display text-lg font-bold tabular-nums ${tone.text}`}>
-                            {scan.score !== null ? scan.score : "—"}
+                <div className="flex shrink-0 items-center gap-3">
+                  {scan.mode === "github" || scan.mode === "live" ? (
+                    <button
+                      type="button"
+                      disabled={rescanId !== null}
+                      onClick={() => handleRescan(scan)}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-lime-400/45 bg-lime-400/10 px-2.5 py-1.5 text-xs font-medium text-lime-200 transition hover:bg-lime-400/20 disabled:opacity-50"
+                    >
+                      {rescanId === scan.id ? (
+                        <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden="true" />
+                      ) : (
+                        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      {rescanId === scan.id
+                        ? rescanPct !== null
+                          ? `${rescanPct}%`
+                          : "Scanning..."
+                        : "Rescan"}
+                    </button>
+                  ) : (
+                    <Link
+                      href="/"
+                      title="Uploaded files are deleted immediately after scanning; re-upload to scan again."
+                      className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-[#0A0E14] px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-lime-400/40 hover:text-lime-200"
+                    >
+                      Re-upload
+                    </Link>
+                  )}
+
+                  <Link href={`/scans/${scan.id}`} className="flex items-center gap-3">
+                    <div className="text-right">
+                      {scan.status === "failed" ? (
+                        <div className="inline-flex items-center gap-2 rounded-lg border border-rose-400/45 bg-rose-500/15 px-3 py-1.5">
+                          <span className="font-mono text-sm font-semibold text-rose-200">
+                            Failed
                           </span>
-                          <span className="font-mono text-[11px] opacity-85">/ 100</span>
                         </div>
-                        {showAdjusted && (
-                          <div className="mt-1 text-[11px] text-slate-300">
-                            Adjusted:{" "}
-                            <span className="font-mono font-semibold text-slate-100 tabular-nums">
-                              {scan.adjusted_score}
+                      ) : (
+                        <>
+                          <div className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 ${tone.badge}`}>
+                            <span className={`font-display text-lg font-bold tabular-nums ${tone.text}`}>
+                              {scan.score !== null ? scan.score : "—"}
                             </span>
+                            <span className="font-mono text-[11px] opacity-85">/ 100</span>
                           </div>
-                        )}
-                        <div className="mt-1 text-[11px] text-slate-400">{tone.label}</div>
-                      </>
-                    )}
-                  </div>
-                  <ArrowRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                          {showAdjusted && (
+                            <div className="mt-1 text-[11px] text-slate-300">
+                              Adjusted:{" "}
+                              <span className="font-mono font-semibold text-slate-100 tabular-nums">
+                                {scan.adjusted_score}
+                              </span>
+                            </div>
+                          )}
+                          <div className="mt-1 text-[11px] text-slate-400">{tone.label}</div>
+                        </>
+                      )}
+                    </div>
+                    <ArrowRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                  </Link>
                 </div>
-              </Link>
+              </div>
             );
           })}
         </div>
