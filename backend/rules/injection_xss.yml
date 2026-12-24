@@ -1,0 +1,70 @@
+rules:
+  - id: vb-js-sql-template-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      A SQL query is built with string interpolation (`${...}`) or concatenation (`+`).
+      If any interpolated value comes from a user, an attacker can manipulate the query
+      to read, modify, or delete arbitrary database data (SQL injection).
+    metadata:
+      vb_title: Potential SQL injection via string interpolation
+      vb_severity: critical
+      vb_confidence: high
+      vb_fix: >-
+        Use parameterized queries with placeholders (`$1`, `?`) or your ORM's query builder
+        instead of interpolating variables directly into SQL strings.
+    patterns:
+      - pattern-regex: "(?i)\\.query\\s*\\(\\s*(?:`[^`]*(?:SELECT|INSERT|UPDATE|DELETE)[^`]*\\$\\{|[\"'][^\"']*(?:SELECT|INSERT|UPDATE|DELETE)[^\"']*[\"']\\s*\\+)"
+
+  - id: vb-py-sql-fstring-injection
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A SQL query is built using an f-string or string formatting directly in `execute()`.
+      This exposes your database to SQL injection if user input reaches the query.
+    metadata:
+      vb_title: Potential SQL injection in Python execute()
+      vb_severity: critical
+      vb_confidence: high
+      vb_fix: >-
+        Pass parameters separately to `cursor.execute("SELECT ... WHERE id = ?", (user_id,))`
+        instead of formatting values directly into the SQL string.
+    patterns:
+      - pattern: '$CURSOR.execute($SQL)'
+      - metavariable-regex:
+          metavariable: $SQL
+          regex: "(?is)^f[\"'].*(SELECT|INSERT|UPDATE|DELETE).*\\{"
+
+  - id: vb-react-dangerously-set-inner-html
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      Using `dangerouslySetInnerHTML` bypasses React's built-in XSS escaping. If untrusted
+      or AI-generated HTML is passed here, attackers can execute arbitrary JavaScript in
+      visitors' browsers.
+    metadata:
+      vb_title: Unsafe HTML rendering (dangerouslySetInnerHTML)
+      vb_severity: high
+      vb_confidence: high
+      vb_fix: >-
+        Render content as normal React JSX text instead. If rich HTML is strictly required,
+        sanitize it first with DOMPurify using a strict allowlist.
+    pattern: '<$TAG dangerouslySetInnerHTML={{ __html: $VAL }} />'
+
+  - id: vb-js-eval-code-exec
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Calling `eval()` or `new Function()` executes arbitrary code from strings and is a
+      common XSS / code injection vector.
+    metadata:
+      vb_title: Dynamic code execution via eval/Function
+      vb_severity: high
+      vb_confidence: high
+      vb_fix: >-
+        Remove `eval()` / `new Function()` and use safe alternatives like `JSON.parse()` or
+        explicit allowlisted handlers.
+    patterns:
+      - pattern-either:
+          - pattern: 'eval($X)'
+          - pattern: 'new Function(...)'

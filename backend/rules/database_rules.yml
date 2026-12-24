@@ -1,0 +1,40 @@
+rules:
+  - id: vb-supabase-permissive-rls-policy
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      A database Row Level Security (RLS) policy uses `USING (true)` or `WITH CHECK (true)`,
+      which allows any user with the public anon key to read or modify every row in the table.
+    metadata:
+      vb_title: Overly permissive Row Level Security policy
+      vb_severity: critical
+      vb_confidence: high
+      vb_fix: >-
+        Replace `USING (true)` / `WITH CHECK (true)` with a user-scoped condition such as
+        `USING (auth.uid() = user_id)` and `WITH CHECK (auth.uid() = user_id)`.
+    patterns:
+      - pattern-regex: "(?i)CREATE\\s+POLICY[\\s\\S]{0,240}(?:USING|WITH\\s+CHECK)\\s*\\(\\s*true\\s*\\)"
+    paths:
+      include:
+        - "*.sql"
+
+  - id: vb-firebase-open-firestore-rules
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      Firebase Firestore or Realtime Database rules allow unrestricted read/write access
+      (`if true`), exposing all database records to anyone on the internet.
+    metadata:
+      vb_title: Open Firebase security rules
+      vb_severity: critical
+      vb_confidence: high
+      vb_fix: >-
+        Restrict access to authenticated owners, for example:
+        `allow read, write: if request.auth != null && request.auth.uid == userId;`.
+    patterns:
+      - pattern-regex: "(?i)(?:allow\\s+(?:read|write|read\\s*,\\s*write)\\s*:\\s*if\\s+true\\s*;|\"\\.(?:read|write)\"\\s*:\\s*true)"
+    paths:
+      include:
+        - "*.rules"
+        - "database.rules.json"
+        - "firestore.rules"

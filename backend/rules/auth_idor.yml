@@ -1,0 +1,56 @@
+rules:
+  - id: vb-express-mutating-route-no-auth
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      This state-changing Express route deletes or updates data using `req.params.id`
+      without an obvious authentication middleware or ownership check (`userId` / `req.user`).
+      Anyone who guesses an ID may be able to modify another user's record (IDOR).
+    metadata:
+      vb_title: Possible missing auth or IDOR on route
+      vb_severity: high
+      vb_confidence: medium
+      vb_heuristic: true
+      vb_fix: >-
+        Add authentication middleware before the handler (e.g. `requireAuth`) and scope
+        every query by the authenticated user's ID (`where: { id, userId: req.user.id }`).
+    patterns:
+      - pattern-either:
+          - pattern: |
+              $APP.delete($ROUTE, async (req, res) => { $...BODY })
+          - pattern: |
+              $APP.put($ROUTE, async (req, res) => { $...BODY })
+          - pattern: |
+              $APP.patch($ROUTE, async (req, res) => { $...BODY })
+          - pattern: |
+              $APP.delete($ROUTE, (req, res) => { $...BODY })
+          - pattern: |
+              $APP.put($ROUTE, (req, res) => { $...BODY })
+          - pattern: |
+              $APP.patch($ROUTE, (req, res) => { $...BODY })
+      - pattern-not-regex: "(?s)(req\\.user|session\\.user|getSession|userId)"
+
+  - id: vb-fastapi-route-no-auth-idor
+    languages: [python]
+    severity: WARNING
+    message: >-
+      This FastAPI mutating route accepts a record ID without an obvious authentication
+      dependency (`Depends(...)`) or ownership check. Unauthenticated users or other
+      accounts may be able to access or modify someone else's data (IDOR).
+    metadata:
+      vb_title: Possible missing auth or IDOR on FastAPI route
+      vb_severity: high
+      vb_confidence: medium
+      vb_heuristic: true
+      vb_fix: >-
+        Inject the current user via `Depends(get_current_user)` and filter database
+        queries by `current_user.id` before returning or modifying the record.
+    patterns:
+      - pattern: |
+          @$APP.$METHOD($ROUTE)
+          def $FUNC(...):
+              ...
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: "^(delete|put|patch)$"
+      - pattern-not-regex: "(?si)(Depends\\(.*(?:user|auth)|current_user)"

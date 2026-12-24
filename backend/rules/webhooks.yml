@@ -1,0 +1,26 @@
+rules:
+  - id: vb-unverified-payment-webhook
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      This webhook route handles Stripe or payment events without calling signature
+      verification (`constructEvent` or HMAC verification). Attackers can forge fake
+      `payment_intent.succeeded` or `checkout.session.completed` events to unlock paid features.
+    metadata:
+      vb_title: Unverified payment webhook handler
+      vb_severity: critical
+      vb_confidence: high
+      vb_fix: >-
+        Read the raw request body and verify the provider signature header using
+        `stripe.webhooks.constructEvent(rawBody, sig, process.env.STRIPE_WEBHOOK_SECRET)`
+        (or constant-time HMAC comparison) before processing any event.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              $APP.post($ROUTE, async (req, res) => { $...BODY })
+          - pattern: |
+              $APP.post($ROUTE, (req, res) => { $...BODY })
+      - metavariable-regex:
+          metavariable: $ROUTE
+          regex: "(?i).*webhook.*"
+      - pattern-not-regex: "(?si)(constructEvent|verifySignature|timingSafeEqual|createHmac)"

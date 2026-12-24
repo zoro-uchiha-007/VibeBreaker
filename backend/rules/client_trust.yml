@@ -1,0 +1,49 @@
+rules:
+  - id: vb-client-trusted-price-or-amount
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      This backend handler appears to read `price`, `amount`, or `total` directly from
+      the client request body and pass it into a payment or order operation. Attackers
+      can edit the request in browser DevTools to pay $0.01 instead of the real price.
+    metadata:
+      vb_title: Price or amount trusted from client request
+      vb_severity: high
+      vb_confidence: medium
+      vb_heuristic: true
+      vb_fix: >-
+        Accept only the product/plan ID and quantity from the client, then look up the
+        authoritative price from your database or payment provider on the server.
+    patterns:
+      - pattern-either:
+          - pattern: const { ..., price, ... } = req.body
+          - pattern: const { ..., amount, ... } = req.body
+          - pattern: const { ..., total, ... } = req.body
+          - pattern: const { ..., unit_amount, ... } = req.body
+          - pattern: $X = req.body.price
+          - pattern: $X = req.body.amount
+          - pattern: $X = req.body.total
+
+  - id: vb-client-trusted-role-or-admin
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      This backend handler reads `role`, `isAdmin`, or `permissions` directly from the
+      client request body. A user could modify the request to grant themselves admin
+      privileges (mass assignment / privilege escalation).
+    metadata:
+      vb_title: Role or permissions trusted from client request
+      vb_severity: high
+      vb_confidence: medium
+      vb_heuristic: true
+      vb_fix: >-
+        Assign default roles server-side (e.g., `role: "user"`) and explicitly allowlist
+        which profile fields users are allowed to update.
+    patterns:
+      - pattern-either:
+          - pattern: const { ..., isAdmin, ... } = req.body
+          - pattern: const { ..., role, ... } = req.body
+          - pattern: const { ..., permissions, ... } = req.body
+          - pattern: $X = req.body.isAdmin
+          - pattern: $X = req.body.role
+          - pattern: $X = req.body.permissions

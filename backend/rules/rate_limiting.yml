@@ -1,0 +1,25 @@
+rules:
+  - id: vb-missing-rate-limit-login-or-ai
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      This login/auth or paid AI endpoint does not appear to attach rate-limiting middleware.
+      Without rate limiting, attackers can brute-force passwords or run up massive AI API bills.
+    metadata:
+      vb_title: Possible missing rate limit on auth or AI endpoint
+      vb_severity: medium
+      vb_confidence: medium
+      vb_heuristic: true
+      vb_fix: >-
+        Attach a rate limiter middleware (e.g. `express-rate-limit`, Upstash Redis Ratelimit,
+        or Cloudflare rate rules) before handling login, signup, or LLM API calls.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              $APP.post($ROUTE, async (req, res) => { $...BODY })
+          - pattern: |
+              $APP.post($ROUTE, (req, res) => { $...BODY })
+      - metavariable-regex:
+          metavariable: $ROUTE
+          regex: "(?i).*/(login|signin|auth|chat|generate|ai|completion).*"
+      - pattern-not-regex: "(?si)(rateLimit|limiter|throttle|ratelimit)"
