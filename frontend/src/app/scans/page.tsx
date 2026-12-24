@@ -91,26 +91,45 @@ export default function ScansHistoryPage() {
                       <span className="text-amber-300">{scan.dismissed_count} dismissed</span>
                     )}
                   </div>
-                  <CoverageBadges coverage={scan.coverage} />
+                  {scan.status === "failed" ? (
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="inline-flex items-center rounded border border-red-500/40 bg-red-500/10 px-2 py-0.5 font-medium text-red-300">
+                        Failed
+                      </span>
+                      <span className="text-slate-400">
+                        {scan.error_message || "Scan failed before any checks could run."}
+                      </span>
+                    </div>
+                  ) : (
+                    <CoverageBadges coverage={scan.coverage} />
+                  )}
                 </div>
 
                 <div className="flex shrink-0 items-center gap-4">
                   <div className="text-right">
-                    <div className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 ${tone.badge}`}>
-                      <span className={`font-mono text-lg font-semibold ${tone.text}`}>
-                        {scan.score !== null ? scan.score : "—"}
-                      </span>
-                      <span className="text-[11px] opacity-80">/ 100</span>
-                    </div>
-                    {showAdjusted && (
-                      <div className="mt-1 text-[11px] text-slate-400">
-                        Adjusted:{" "}
-                        <span className="font-mono font-medium text-slate-200">
-                          {scan.adjusted_score}
-                        </span>
+                    {scan.status === "failed" ? (
+                      <div className="inline-flex items-center gap-2 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-1.5">
+                        <span className="font-mono text-sm font-semibold text-red-300">Failed</span>
                       </div>
+                    ) : (
+                      <>
+                        <div className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 ${tone.badge}`}>
+                          <span className={`font-mono text-lg font-semibold ${tone.text}`}>
+                            {scan.score !== null ? scan.score : "—"}
+                          </span>
+                          <span className="text-[11px] opacity-80">/ 100</span>
+                        </div>
+                        {showAdjusted && (
+                          <div className="mt-1 text-[11px] text-slate-400">
+                            Adjusted:{" "}
+                            <span className="font-mono font-medium text-slate-200">
+                              {scan.adjusted_score}
+                            </span>
+                          </div>
+                        )}
+                        <div className="mt-1 text-[11px] text-slate-400">{tone.label}</div>
+                      </>
                     )}
-                    <div className="mt-1 text-[11px] text-slate-400">{tone.label}</div>
                   </div>
                   <ArrowRight className="h-4 w-4 text-slate-500" />
                 </div>

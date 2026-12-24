@@ -42,6 +42,7 @@ class ScanSummaryOut(BaseModel):
     coverage: dict[str, list[str]] | None = None
     summary_counts: dict[str, int] | None = None
     database_engine: str | None = None
+    error_message: str | None = None
     created_at: datetime
     completed_at: datetime | None = None
 
@@ -51,7 +52,6 @@ class ScanDetailOut(ScanSummaryOut):
     adjusted_score_breakdown: dict[str, Any] | None = None
     checks_ran: list[dict[str, Any]] | None = None
     checks_skipped: list[dict[str, Any]] | None = None
-    error_message: str | None = None
     findings: list[FindingOut] = []
 
 

@@ -242,8 +242,10 @@ def test_no_raw_secret_in_db_api_logs_or_ai_prompts(caplog, capsys):
     for secret in raw_secrets:
         assert secret not in log_text, "Raw secret leaked in logs or stdio"
 
-    # 4. Check SQLite database rows directly
-    db_path = settings.database_url.replace("sqlite:///", "", 1)
+    # 4. Check active SQLite test database rows directly
+    from app.db import database as db_mod
+    db_path = db_mod.engine.url.database
+    assert db_path is not None and "test_vibebreaker.db" in db_path
     conn = sqlite3.connect(db_path)
     try:
         for table in ("scans", "findings", "audit_logs"):

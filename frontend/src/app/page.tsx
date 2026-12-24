@@ -25,6 +25,21 @@ export default function HomePage() {
       .catch(() => setHealth(null));
   }, []);
 
+  useEffect(() => {
+    function resetForm() {
+      setTab("zip");
+      setSelectedFile(null);
+      setRepoUrl("");
+      setError(null);
+      setSubmitting(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+    }
+    window.addEventListener("vibebreaker:reset-scan", resetForm);
+    return () => window.removeEventListener("vibebreaker:reset-scan", resetForm);
+  }, []);
+
   async function handleZipSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedFile) {

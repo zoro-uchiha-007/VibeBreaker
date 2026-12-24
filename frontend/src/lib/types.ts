@@ -76,6 +76,7 @@ export interface ScanSummary {
   coverage: CoverageMap | null;
   summary_counts: Record<string, number> | null;
   database_engine: string | null;
+  error_message: string | null;
   created_at: string;
   completed_at: string | null;
 }
@@ -85,7 +86,6 @@ export interface ScanDetail extends ScanSummary {
   adjusted_score_breakdown: ScoreBreakdown | null;
   checks_ran: CheckSummary[] | null;
   checks_skipped: CheckSummary[] | null;
-  error_message: string | null;
   findings: Finding[];
 }
 

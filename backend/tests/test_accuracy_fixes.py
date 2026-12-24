@@ -72,8 +72,9 @@ def test_osv_exit_128_marks_dependencies_partial(tmp_path: Path, monkeypatch):
 
 
 def test_empty_directory_never_scores_100(tmp_path: Path):
-    init_db()
-    db = SessionLocal()
+    from app.db import database as db_mod
+    db_mod.init_db()
+    db = db_mod.SessionLocal()
     try:
         scan = run_scan_pipeline(
             db=db,

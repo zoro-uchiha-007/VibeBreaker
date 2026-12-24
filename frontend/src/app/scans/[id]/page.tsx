@@ -76,6 +76,8 @@ export default function ScanReportPage() {
   const allChecks = useMemo(() => {
     if (!scan) return [];
     const set = new Set<string>();
+    (scan.checks_ran ?? []).forEach((c) => set.add(c.check_id));
+    (scan.checks_skipped ?? []).forEach((c) => set.add(c.check_id));
     scan.findings.forEach((f) => set.add(f.check_id));
     return Array.from(set).sort();
   }, [scan]);
@@ -218,10 +220,23 @@ export default function ScanReportPage() {
                   </span>
                 )}
               </div>
-              <CoverageBadges coverage={scan.coverage} />
-              <p className="text-xs text-slate-400">
-                {scan.score_label ?? origTone.label}
-              </p>
+              {scan.status === "failed" ? (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="inline-flex items-center rounded border border-red-500/40 bg-red-500/10 px-2 py-0.5 font-medium text-red-300">
+                    Failed
+                  </span>
+                  <span className="text-slate-300">
+                    {scan.error_message || "Scan failed before any checks could run."}
+                  </span>
+                </div>
+              ) : (
+                <>
+                  <CoverageBadges coverage={scan.coverage} />
+                  <p className="text-xs text-slate-400">
+                    {scan.score_label ?? origTone.label}
+                  </p>
+                </>
+              )}
             </div>
           </div>
 
@@ -388,21 +403,19 @@ export default function ScanReportPage() {
               <option value="verified">Verified only</option>
             </select>
 
-            {allChecks.length > 0 && (
-              <select
-                aria-label="Check category filter"
-                value={checkFilter}
-                onChange={(e) => setCheckFilter(e.target.value)}
-                className="rounded-md border border-slate-700 bg-[#0d1420] px-2.5 py-1.5 text-slate-200"
-              >
-                <option value="all">All checks</option>
-                {allChecks.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            )}
+            <select
+              aria-label="Check category filter"
+              value={checkFilter}
+              onChange={(e) => setCheckFilter(e.target.value)}
+              className="rounded-md border border-slate-700 bg-[#0d1420] px-2.5 py-1.5 text-slate-200"
+            >
+              <option value="all">All checks</option>
+              {allChecks.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 

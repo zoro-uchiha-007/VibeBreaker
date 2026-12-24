@@ -97,6 +97,7 @@ def _to_summary(scan: Scan) -> ScanSummaryOut:
         coverage=_coverage_from_scan(scan),
         summary_counts=scan.summary_counts,
         database_engine=scan.database_engine,
+        error_message=scan.error_message,
         created_at=scan.created_at,
         completed_at=scan.completed_at,
     )
