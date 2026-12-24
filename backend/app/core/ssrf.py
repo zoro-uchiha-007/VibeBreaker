@@ -36,11 +36,20 @@ ResolverFunc = Callable[[str, int], list[str]]
 FetcherFunc = Callable[[str, dict[str, str] | None, float, int], SafeHTTPResponse]
 
 
+_NAT64_WELL_KNOWN_PREFIX = ipaddress.IPv6Network("64:ff9b::/96")
+
+
 def _normalize_ip(ip_str: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
     addr = ipaddress.ip_address(ip_str.split("%", 1)[0])
     # Unwrap IPv4-mapped IPv6 (e.g. ::ffff:127.0.0.1 -> 127.0.0.1)
-    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
-        return addr.ipv4_mapped
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr.ipv4_mapped is not None:
+            return addr.ipv4_mapped
+        # Unwrap RFC 6052 NAT64 well-known prefix (e.g. 64:ff9b::401d:1143 -> 64.29.17.67)
+        # so public IPv4 destinations work on DNS64/NAT64 networks while private/loopback
+        # wrapped IPv4 targets (e.g. 64:ff9b::127.0.0.1) remain strictly blocked.
+        if addr in _NAT64_WELL_KNOWN_PREFIX:
+            return ipaddress.IPv4Address(int(addr) & 0xFFFFFFFF)
     return addr
 
 

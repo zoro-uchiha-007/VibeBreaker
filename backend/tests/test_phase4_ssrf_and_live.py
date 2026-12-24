@@ -32,6 +32,9 @@ def test_ssrf_blocks_private_loopback_metadata_and_mapped_ipv6():
         "0.0.0.0",
         "::ffff:127.0.0.1",
         "::ffff:169.254.169.254",
+        "64:ff9b::7f00:1",       # NAT64 wrapping 127.0.0.1
+        "64:ff9b::a9fe:a9fe",    # NAT64 wrapping 169.254.169.254
+        "64:ff9b::a00:1",        # NAT64 wrapping 10.0.0.1
         "224.0.0.1",
     ]
     for ip in blocked:
@@ -39,6 +42,7 @@ def test_ssrf_blocks_private_loopback_metadata_and_mapped_ipv6():
 
     assert is_ip_blocked("93.184.216.34") is False
     assert is_ip_blocked("1.1.1.1") is False
+    assert is_ip_blocked("64:ff9b::401d:1143") is False  # NAT64 wrapping public 64.29.17.67
 
     for bad_url in (
         "http://127.0.0.1:8000/",
