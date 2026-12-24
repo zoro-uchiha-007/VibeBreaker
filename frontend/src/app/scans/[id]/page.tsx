@@ -11,10 +11,13 @@ import {
   Loader2,
   AlertTriangle,
   Info,
+  Download,
 } from "lucide-react";
 import { CoverageBadges } from "@/components/CoverageBadges";
 import { FindingGroupCard, type FindingGroup } from "@/components/FindingGroupCard";
+import { FixPlanCard } from "@/components/FixPlanCard";
 import { ScoreRing } from "@/components/ScoreRing";
+import { buildFixPlan, buildMarkdownReport, downloadTextFile } from "@/lib/export";
 import {
   dismissFindingApi,
   fetchScanDetail,
@@ -51,6 +54,7 @@ export default function ScanReportPage() {
   const [verificationFilter, setVerificationFilter] = useState<VerificationFilter>("all");
   const [checkFilter, setCheckFilter] = useState("all");
   const [search, setSearch] = useState("");
+  const [forceExpandGroups, setForceExpandGroups] = useState<boolean | null>(null);
 
   useEffect(() => {
     if (!scanId) return;
@@ -110,6 +114,8 @@ export default function ScanReportPage() {
       return true;
     });
   }, [scan, statusFilter, severityFilter, confidenceFilter, verificationFilter, checkFilter, search]);
+
+  const fixPlan = useMemo(() => (scan ? buildFixPlan(scan.findings) : []), [scan]);
 
   const groups: FindingGroup[] = useMemo(() => {
     const map = new Map<string, FindingGroup>();
@@ -241,19 +247,49 @@ export default function ScanReportPage() {
             </div>
           </div>
 
-          <button
-            type="button"
-            aria-expanded={showScoring}
-            onClick={() => setShowScoring((v) => !v)}
-            className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-md border border-slate-700 bg-[#0A0E14] px-3 py-2 text-xs font-medium text-slate-100 transition hover:border-lime-400/50 hover:text-lime-200 md:self-center"
-          >
-            {showScoring ? (
-              <ChevronDown className="h-3.5 w-3.5 text-lime-400" aria-hidden="true" />
-            ) : (
-              <ChevronRight className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-            )}
-            How score was calculated
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start md:self-center">
+            <button
+              type="button"
+              onClick={() =>
+                downloadTextFile(
+                  `vibebreaker-${scan.id.slice(0, 8)}.md`,
+                  buildMarkdownReport(scan, fixPlan),
+                  "text/markdown"
+                )
+              }
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-slate-700 bg-[#0A0E14] px-3 py-2 text-xs font-medium text-slate-100 transition hover:border-lime-400/50 hover:text-lime-200"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              Export .md
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                downloadTextFile(
+                  `vibebreaker-${scan.id.slice(0, 8)}.json`,
+                  JSON.stringify(scan, null, 2),
+                  "application/json"
+                )
+              }
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-slate-700 bg-[#0A0E14] px-3 py-2 text-xs font-medium text-slate-100 transition hover:border-lime-400/50 hover:text-lime-200"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              Export .json
+            </button>
+            <button
+              type="button"
+              aria-expanded={showScoring}
+              onClick={() => setShowScoring((v) => !v)}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-slate-700 bg-[#0A0E14] px-3 py-2 text-xs font-medium text-slate-100 transition hover:border-lime-400/50 hover:text-lime-200"
+            >
+              {showScoring ? (
+                <ChevronDown className="h-3.5 w-3.5 text-lime-400" aria-hidden="true" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+              )}
+              How score was calculated
+            </button>
+          </div>
         </div>
 
         <div className="mt-5 flex items-start gap-2 rounded-lg border border-slate-700/80 bg-[#0A0E14] px-3.5 py-2.5 text-xs text-slate-300">
@@ -314,6 +350,19 @@ export default function ScanReportPage() {
         )}
       </section>
 
+      {/* Priority Fix Plan (immediately visible suggested solutions) */}
+      {scan.status !== "failed" && fixPlan.length > 0 && (
+        <FixPlanCard
+          scan={scan}
+          plan={fixPlan}
+          onFilterCheck={(chk) => {
+            setStatusFilter("active");
+            setCheckFilter(chk);
+            document.getElementById("findings-section")?.scrollIntoView({ behavior: "smooth" });
+          }}
+        />
+      )}
+
       {/* Detailed Check Coverage */}
       {scan.status !== "failed" && (
         <section className="rounded-xl border border-borderSubtle bg-panel p-5">
@@ -351,7 +400,7 @@ export default function ScanReportPage() {
       )}
 
       {/* Filter & Search Toolbar */}
-      <section className="space-y-4">
+      <section id="findings-section" className="space-y-4">
         <div className="flex flex-col gap-3 rounded-xl border border-borderSubtle bg-panel p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap gap-1.5 text-xs">
@@ -447,6 +496,23 @@ export default function ScanReportPage() {
                 </option>
               ))}
             </select>
+
+            <div className="ml-auto flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setForceExpandGroups(true)}
+                className="rounded-md border border-slate-700 bg-[#0A0E14] px-2.5 py-1.5 text-slate-200 transition hover:border-lime-400/50 hover:text-lime-200"
+              >
+                Expand groups
+              </button>
+              <button
+                type="button"
+                onClick={() => setForceExpandGroups(false)}
+                className="rounded-md border border-slate-700 bg-[#0A0E14] px-2.5 py-1.5 text-slate-200 transition hover:border-lime-400/50 hover:text-lime-200"
+              >
+                Collapse groups
+              </button>
+            </div>
           </div>
         </div>
 
@@ -460,6 +526,7 @@ export default function ScanReportPage() {
               <FindingGroupCard
                 key={group.key}
                 group={group}
+                forceExpanded={forceExpandGroups}
                 onDismiss={handleDismiss}
                 onRestore={handleRestore}
               />

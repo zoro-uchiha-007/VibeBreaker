@@ -39,6 +39,7 @@ export interface FindingGroup {
 
 interface Props {
   group: FindingGroup;
+  forceExpanded?: boolean | null;
   onDismiss: (findingId: string, reason: string) => Promise<void>;
   onRestore: (findingId: string) => Promise<void>;
 }
@@ -261,9 +262,12 @@ function FindingRow({
   );
 }
 
-export function FindingGroupCard({ group, onDismiss, onRestore }: Props) {
+export function FindingGroupCard({ group, forceExpanded, onDismiss, onRestore }: Props) {
   const isMulti = group.items.length > 1;
   const [expanded, setExpanded] = useState(!isMulti);
+
+  const isOpen = forceExpanded === null || forceExpanded === undefined ? expanded : forceExpanded;
+  const fixPreview = group.items[0]?.suggested_fix.replace(/\s+/g, " ").trim() ?? "";
 
   if (!isMulti) {
     return (
@@ -275,38 +279,46 @@ export function FindingGroupCard({ group, onDismiss, onRestore }: Props) {
     <div className="overflow-hidden rounded-xl border border-borderSubtle bg-panel">
       <button
         type="button"
-        aria-expanded={expanded}
+        aria-expanded={isOpen}
         onClick={() => setExpanded((v) => !v)}
         className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-slate-800/40"
       >
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          {expanded ? (
-            <ChevronDown className="h-4 w-4 shrink-0 text-lime-400" aria-hidden="true" />
-          ) : (
-            <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {isOpen ? (
+              <ChevronDown className="h-4 w-4 shrink-0 text-lime-400" aria-hidden="true" />
+            ) : (
+              <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+            )}
+            <span className="inline-flex items-center gap-1 rounded border border-lime-400/40 bg-lime-400/10 px-2 py-0.5 font-mono text-xs font-semibold text-lime-200">
+              <Layers className="h-3 w-3" aria-hidden="true" />
+              {group.items.length}×
+            </span>
+            <span
+              className={`rounded border px-1.5 py-0.5 font-mono text-[11px] font-semibold uppercase ${
+                SEVERITY_STYLE[group.severity] || SEVERITY_STYLE.info
+              }`}
+            >
+              {group.severity}
+            </span>
+            <span className="truncate font-mono text-xs text-slate-100">{group.file}</span>
+            <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[11px] text-slate-300">
+              {group.ruleId}
+            </span>
+          </div>
+          {!isOpen && fixPreview && (
+            <p className="truncate pl-6 text-xs text-slate-400">
+              <span className="font-medium text-lime-300/90">Fix: </span>
+              {fixPreview}
+            </p>
           )}
-          <span className="inline-flex items-center gap-1 rounded border border-lime-400/40 bg-lime-400/10 px-2 py-0.5 font-mono text-xs font-semibold text-lime-200">
-            <Layers className="h-3 w-3" aria-hidden="true" />
-            {group.items.length}×
-          </span>
-          <span
-            className={`rounded border px-1.5 py-0.5 font-mono text-[11px] font-semibold uppercase ${
-              SEVERITY_STYLE[group.severity] || SEVERITY_STYLE.info
-            }`}
-          >
-            {group.severity}
-          </span>
-          <span className="truncate font-mono text-xs text-slate-100">{group.file}</span>
-          <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[11px] text-slate-300">
-            {group.ruleId}
-          </span>
         </div>
         <span className="shrink-0 text-xs text-slate-300">
-          {expanded ? "Collapse group" : "Expand group"}
+          {isOpen ? "Collapse group" : "Expand group"}
         </span>
       </button>
 
-      {expanded && (
+      {isOpen && (
         <div className="space-y-2 border-t border-borderSubtle bg-[#07090D] p-3">
           {group.items.map((item) => (
             <FindingRow key={item.id} finding={item} onDismiss={onDismiss} onRestore={onRestore} />
