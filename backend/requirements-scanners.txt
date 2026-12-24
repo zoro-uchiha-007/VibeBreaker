@@ -1,0 +1,2 @@
+# Optional scanner dependency (large install, installed in venv / Docker image)
+semgrep>=1.95.0

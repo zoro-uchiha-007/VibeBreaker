@@ -1,0 +1,11 @@
+{
+  "name": "vibebreaker-demo-fixed",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "echo build"
+  },
+  "dependencies": {
+    "lodash": "4.18.1"
+  }
+}

