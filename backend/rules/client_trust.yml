@@ -16,13 +16,37 @@ rules:
         authoritative price from your database or payment provider on the server.
     patterns:
       - pattern-either:
-          - pattern: const { ..., price, ... } = req.body
-          - pattern: const { ..., amount, ... } = req.body
-          - pattern: const { ..., total, ... } = req.body
-          - pattern: const { ..., unit_amount, ... } = req.body
-          - pattern: $X = req.body.price
-          - pattern: $X = req.body.amount
-          - pattern: $X = req.body.total
+          - pattern: const { ..., price, ... } = $REQ.body
+          - pattern: const { ..., amount, ... } = $REQ.body
+          - pattern: const { ..., total, ... } = $REQ.body
+          - pattern: const { ..., unit_amount, ... } = $REQ.body
+          - pattern: $X = $REQ.body.price
+          - pattern: $X = $REQ.body.amount
+          - pattern: $X = $REQ.body.total
+          - pattern: |
+              const $BODY = $REQ.body
+              ...
+              $FN(..., $BODY.price, ...)
+          - pattern: |
+              const $BODY = $REQ.body
+              ...
+              $FN(..., $BODY.amount, ...)
+          - pattern: |
+              const $BODY = $REQ.body
+              ...
+              $FN(..., $BODY.total, ...)
+          - pattern: |
+              const $BODY = $REQ.body
+              ...
+              $X = $BODY.price
+          - pattern: |
+              const $BODY = $REQ.body
+              ...
+              $X = $BODY.amount
+          - pattern: |
+              const $BODY = $REQ.body
+              ...
+              $X = $BODY.total
 
   - id: vb-client-trusted-role-or-admin
     languages: [javascript, typescript]
@@ -41,9 +65,33 @@ rules:
         which profile fields users are allowed to update.
     patterns:
       - pattern-either:
-          - pattern: const { ..., isAdmin, ... } = req.body
-          - pattern: const { ..., role, ... } = req.body
-          - pattern: const { ..., permissions, ... } = req.body
-          - pattern: $X = req.body.isAdmin
-          - pattern: $X = req.body.role
-          - pattern: $X = req.body.permissions
+          - pattern: const { ..., isAdmin, ... } = $REQ.body
+          - pattern: const { ..., role, ... } = $REQ.body
+          - pattern: const { ..., permissions, ... } = $REQ.body
+          - pattern: $X = $REQ.body.isAdmin
+          - pattern: $X = $REQ.body.role
+          - pattern: $X = $REQ.body.permissions
+          - pattern: |
+              const $BODY = $REQ.body
+              ...
+              $X = $BODY.isAdmin
+          - pattern: |
+              const $BODY = $REQ.body
+              ...
+              $X = $BODY.role
+          - pattern: |
+              const $BODY = $REQ.body
+              ...
+              $X = $BODY.permissions
+          - pattern: |
+              const $BODY = $REQ.body
+              ...
+              $FN(..., $BODY.isAdmin, ...)
+          - pattern: |
+              const $BODY = $REQ.body
+              ...
+              $FN(..., $BODY.role, ...)
+          - pattern: |
+              const $BODY = $REQ.body
+              ...
+              $FN(..., $BODY.permissions, ...)

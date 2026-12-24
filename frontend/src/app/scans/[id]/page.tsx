@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { CoverageBadges } from "@/components/CoverageBadges";
 import { FindingGroupCard, type FindingGroup } from "@/components/FindingGroupCard";
+import { ScoreRing } from "@/components/ScoreRing";
 import {
   dismissFindingApi,
   fetchScanDetail,
@@ -26,7 +27,6 @@ type StatusFilter = "active" | "dismissed" | "all";
 type VerificationFilter = "all" | "unverified" | "verified";
 
 function fileFromLocation(loc: string): string {
-  // Split off trailing :line if present
   const m = loc.match(/^(.*):\d+$/);
   return m ? m[1] : loc;
 }
@@ -137,8 +137,8 @@ export default function ScanReportPage() {
 
   if (loading) {
     return (
-      <div className="flex items-center gap-2 rounded-xl border border-borderSubtle bg-panel p-8 text-sm text-slate-400">
-        <Loader2 className="h-4 w-4 animate-spin" />
+      <div className="flex items-center gap-2 rounded-xl border border-borderSubtle bg-panel p-8 text-sm text-slate-300">
+        <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
         Loading scan report...
       </div>
     );
@@ -147,11 +147,17 @@ export default function ScanReportPage() {
   if (error || !scan) {
     return (
       <div className="space-y-4">
-        <Link href="/scans" className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-slate-200">
-          <ArrowLeft className="h-4 w-4" />
+        <Link
+          href="/scans"
+          className="inline-flex items-center gap-1.5 text-sm text-slate-300 hover:text-lime-300"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           Back to History
         </Link>
-        <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-6 text-sm text-red-300">
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-400/40 bg-rose-500/10 p-6 text-sm text-rose-200"
+        >
           {error || "Report not found."}
         </div>
       </div>
@@ -159,80 +165,75 @@ export default function ScanReportPage() {
   }
 
   const origTone = scoreTone(scan.score, scan.coverage);
-  const adjTone = scoreTone(scan.adjusted_score, scan.coverage);
   const hasDismissed = scan.dismissed_count > 0;
   const bd = scan.score_breakdown;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Link href="/scans" className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-slate-200">
-          <ArrowLeft className="h-4 w-4" />
+        <Link
+          href="/scans"
+          className="inline-flex items-center gap-1.5 text-sm text-slate-300 hover:text-lime-300"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           Back to History
         </Link>
-        <span className="font-mono text-xs text-slate-500">
-          Scan ID: {scan.id} · DB: {scan.database_engine ?? "unknown"}
+        <span className="font-mono text-xs text-slate-400">
+          DB: {scan.database_engine ?? "unknown"} · Private session · Auto-deleted in 7 days
         </span>
       </div>
 
       {/* Top Score + Coverage Summary */}
-      <section className="rounded-xl border border-borderSubtle bg-panel p-6">
+      <section className="rounded-xl border border-borderSubtle bg-panel p-5 sm:p-6">
         <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
           <div className="flex flex-wrap items-center gap-5">
-            <div
-              className={`flex h-24 w-24 shrink-0 flex-col items-center justify-center rounded-full border-4 bg-[#0d1420] ${origTone.ring}`}
-            >
-              <span className={`font-mono text-3xl font-bold ${origTone.text}`}>
-                {scan.score !== null ? scan.score : "—"}
-              </span>
-              <span className="text-[10px] uppercase tracking-wider text-slate-400">
-                {hasDismissed ? "Original" : "Score"}
-              </span>
-            </div>
+            <ScoreRing
+              score={scan.score}
+              label={hasDismissed ? "Original" : "Score"}
+              coverage={scan.coverage}
+            />
 
             {hasDismissed && (
-              <div
-                className={`flex h-24 w-24 shrink-0 flex-col items-center justify-center rounded-full border-4 border-dashed bg-[#0d1420] ${adjTone.ring}`}
-              >
-                <span className={`font-mono text-3xl font-bold ${adjTone.text}`}>
-                  {scan.adjusted_score !== null ? scan.adjusted_score : "—"}
-                </span>
-                <span className="text-[10px] uppercase tracking-wider text-slate-400">
-                  Adjusted
-                </span>
-              </div>
+              <ScoreRing
+                score={scan.adjusted_score}
+                label="Adjusted"
+                coverage={scan.coverage}
+                dashed
+              />
             )}
 
             <div className="min-w-0 space-y-2">
-              <h1 className="truncate font-mono text-lg font-semibold text-slate-100">
+              <h1 className="truncate font-mono text-lg font-semibold text-slate-50">
                 {scan.target_label}
               </h1>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-                <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 uppercase">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
+                <span className="rounded border border-slate-700 bg-[#07090D] px-1.5 py-0.5 font-mono uppercase">
                   {scan.mode}
                 </span>
-                {scan.files_scanned !== null && <span>{scan.files_scanned} files scanned</span>}
-                <span>{scan.findings.length} total findings</span>
+                {scan.files_scanned !== null && (
+                  <span className="tabular-nums">{scan.files_scanned} files scanned</span>
+                )}
+                <span className="tabular-nums">{scan.findings.length} total findings</span>
                 {counts.unverified > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-amber-300">
-                    <AlertTriangle className="h-3 w-3" />
+                  <span className="inline-flex items-center gap-1 rounded border border-amber-400/40 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[11px] text-amber-200">
+                    <AlertTriangle className="h-3 w-3" aria-hidden="true" />
                     {counts.unverified} unverified
                   </span>
                 )}
               </div>
               {scan.status === "failed" ? (
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="inline-flex items-center rounded border border-red-500/40 bg-red-500/10 px-2 py-0.5 font-medium text-red-300">
+                  <span className="inline-flex items-center rounded border border-rose-400/45 bg-rose-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-rose-200">
                     Failed
                   </span>
-                  <span className="text-slate-300">
+                  <span className="text-slate-200">
                     {scan.error_message || "Scan failed before any checks could run."}
                   </span>
                 </div>
               ) : (
                 <>
                   <CoverageBadges coverage={scan.coverage} />
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-slate-300">
                     {scan.score_label ?? origTone.label}
                   </p>
                 </>
@@ -242,30 +243,41 @@ export default function ScanReportPage() {
 
           <button
             type="button"
+            aria-expanded={showScoring}
             onClick={() => setShowScoring((v) => !v)}
-            className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-800 md:self-center"
+            className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-md border border-slate-700 bg-[#0A0E14] px-3 py-2 text-xs font-medium text-slate-100 transition hover:border-lime-400/50 hover:text-lime-200 md:self-center"
           >
-            {showScoring ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+            {showScoring ? (
+              <ChevronDown className="h-3.5 w-3.5 text-lime-400" aria-hidden="true" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+            )}
             How score was calculated
           </button>
         </div>
 
-        {/* Disclaimer Banner */}
-        <div className="mt-5 flex items-start gap-2 rounded-lg border border-slate-700 bg-[#0d1420] px-3.5 py-2.5 text-xs text-slate-400">
-          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-400" />
+        <div className="mt-5 flex items-start gap-2 rounded-lg border border-slate-700/80 bg-[#0A0E14] px-3.5 py-2.5 text-xs text-slate-300">
+          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-lime-400" aria-hidden="true" />
           <span>
             {bd?.disclaimer ??
               "No app should ever be considered 100% secure based on automated checks alone. Review which checks ran, were partial, or were not checked."}
           </span>
         </div>
 
-        {/* Expandable scoring breakdown */}
         {showScoring && bd && (
-          <div className="mt-4 space-y-3 rounded-lg border border-borderSubtle bg-[#090d14] p-4 text-xs">
-            <div className="flex flex-wrap gap-6 text-slate-300">
-              <span>Base score: <strong>{bd.base_score ?? 100}</strong></span>
-              <span>Total capped deduction: <strong>-{bd.total_applied_deduction ?? 0}</strong></span>
-              <span>Critical ceiling (59): <strong>{bd.critical_cap_applied ? "Applied" : "Not applied"}</strong></span>
+          <div className="mt-4 space-y-3 rounded-lg border border-borderSubtle bg-[#07090D] p-4 text-xs">
+            <div className="flex flex-wrap gap-6 text-slate-200">
+              <span>
+                Base score: <strong className="tabular-nums">{bd.base_score ?? 100}</strong>
+              </span>
+              <span>
+                Total capped deduction:{" "}
+                <strong className="tabular-nums">-{bd.total_applied_deduction ?? 0}</strong>
+              </span>
+              <span>
+                Critical ceiling (59):{" "}
+                <strong>{bd.critical_cap_applied ? "Applied" : "Not applied"}</strong>
+              </span>
             </div>
             {(bd.categories?.length ?? 0) > 0 && (
               <div className="overflow-x-auto">
@@ -281,14 +293,16 @@ export default function ScanReportPage() {
                   </thead>
                   <tbody>
                     {bd.categories?.map((cat) => (
-                      <tr key={cat.category} className="border-b border-slate-900 text-slate-200">
+                      <tr key={cat.category} className="border-b border-slate-900 text-slate-100">
                         <td className="py-1.5 pr-4">{cat.category}</td>
-                        <td className="py-1.5 pr-4">{cat.finding_count}</td>
-                        <td className="py-1.5 pr-4">-{cat.raw_deduction}</td>
-                        <td className="py-1.5 pr-4">{cat.cap}</td>
-                        <td className="py-1.5">
+                        <td className="py-1.5 pr-4 tabular-nums">{cat.finding_count}</td>
+                        <td className="py-1.5 pr-4 tabular-nums">-{cat.raw_deduction}</td>
+                        <td className="py-1.5 pr-4 tabular-nums">{cat.cap}</td>
+                        <td className="py-1.5 tabular-nums">
                           -{cat.applied_deduction}
-                          {cat.was_capped && <span className="ml-1.5 text-amber-300">(capped)</span>}
+                          {cat.was_capped && (
+                            <span className="ml-1.5 text-amber-300">(capped)</span>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -301,36 +315,40 @@ export default function ScanReportPage() {
       </section>
 
       {/* Detailed Check Coverage */}
-      <section className="rounded-xl border border-borderSubtle bg-panel p-5">
-        <h2 className="mb-3 text-sm font-medium text-slate-200">Check Coverage</h2>
-        <div className="grid gap-3 md:grid-cols-2">
-          {[...(scan.checks_ran ?? []), ...(scan.checks_skipped ?? [])].map((chk) => (
-            <div
-              key={chk.check_id}
-              className="rounded-lg border border-slate-800 bg-[#0d1420] p-3 text-xs"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-medium text-slate-200">{chk.check_name}</span>
-                <span
-                  className={`rounded border px-1.5 py-0.5 uppercase ${
-                    chk.status === "ran"
-                      ? "border-sky-500/30 bg-sky-500/10 text-sky-300"
-                      : chk.status === "partial"
-                      ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
-                      : "border-slate-600 bg-slate-800 text-slate-300"
-                  }`}
-                >
-                  {chk.status.replace("_", " ")}
-                </span>
+      {scan.status !== "failed" && (
+        <section className="rounded-xl border border-borderSubtle bg-panel p-5">
+          <h2 className="mb-3 font-display text-sm font-semibold text-slate-100">
+            Check Coverage
+          </h2>
+          <div className="grid gap-3 md:grid-cols-2">
+            {[...(scan.checks_ran ?? []), ...(scan.checks_skipped ?? [])].map((chk) => (
+              <div
+                key={chk.check_id}
+                className="rounded-lg border border-slate-800 bg-[#0A0E14] p-3 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-slate-100">{chk.check_name}</span>
+                  <span
+                    className={`rounded border px-1.5 py-0.5 font-mono text-[10px] uppercase ${
+                      chk.status === "ran"
+                        ? "border-lime-400/35 bg-lime-400/10 text-lime-200"
+                        : chk.status === "partial"
+                        ? "border-amber-400/40 bg-amber-500/10 text-amber-200"
+                        : "border-slate-600 bg-slate-800 text-slate-200"
+                    }`}
+                  >
+                    {chk.status.replace("_", " ")}
+                  </span>
+                </div>
+                <div className="mt-1 font-mono text-[11px] text-slate-400">
+                  tool: {chk.tool_used} · findings: {chk.finding_count}
+                </div>
+                {chk.note && <p className="mt-1.5 text-slate-300">{chk.note}</p>}
               </div>
-              <div className="mt-1 font-mono text-[11px] text-slate-500">
-                tool: {chk.tool_used} · findings: {chk.finding_count}
-              </div>
-              {chk.note && <p className="mt-1.5 text-slate-400">{chk.note}</p>}
-            </div>
-          ))}
-        </div>
-      </section>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Filter & Search Toolbar */}
       <section className="space-y-4">
@@ -344,23 +362,36 @@ export default function ScanReportPage() {
                   onClick={() => setStatusFilter(st)}
                   className={`rounded-md border px-3 py-1.5 font-medium capitalize transition ${
                     statusFilter === st
-                      ? "border-sky-500/50 bg-sky-500/15 text-sky-200"
-                      : "border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200"
+                      ? "border-lime-400/50 bg-lime-400/15 text-lime-200"
+                      : "border-slate-700 bg-[#0A0E14] text-slate-300 hover:border-slate-500 hover:text-slate-50"
                   }`}
                 >
-                  {st} ({st === "active" ? counts.active : st === "dismissed" ? counts.dismissed : scan.findings.length})
+                  {st} (
+                  {st === "active"
+                    ? counts.active
+                    : st === "dismissed"
+                    ? counts.dismissed
+                    : scan.findings.length}
+                  )
                 </button>
               ))}
             </div>
 
-            <div className="relative flex-1 min-w-[220px] max-w-sm">
-              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-500" />
+            <div className="relative min-w-[220px] max-w-sm flex-1">
+              <label htmlFor="findings-search" className="sr-only">
+                Search findings
+              </label>
+              <Search
+                className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400"
+                aria-hidden="true"
+              />
               <input
+                id="findings-search"
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search file, rule, message..."
-                className="w-full rounded-md border border-slate-700 bg-[#0d1420] py-1.5 pl-8 pr-3 text-xs text-slate-100 placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+                className="w-full rounded-md border border-slate-700 bg-[#0A0E14] py-1.5 pl-8 pr-3 text-xs text-slate-100 placeholder-slate-400 focus:border-lime-400"
               />
             </div>
           </div>
@@ -370,7 +401,7 @@ export default function ScanReportPage() {
               aria-label="Severity filter"
               value={severityFilter}
               onChange={(e) => setSeverityFilter(e.target.value)}
-              className="rounded-md border border-slate-700 bg-[#0d1420] px-2.5 py-1.5 text-slate-200"
+              className="rounded-md border border-slate-700 bg-[#0A0E14] px-2.5 py-1.5 text-slate-100"
             >
               <option value="all">All severities</option>
               <option value="critical">Critical</option>
@@ -384,7 +415,7 @@ export default function ScanReportPage() {
               aria-label="Confidence filter"
               value={confidenceFilter}
               onChange={(e) => setConfidenceFilter(e.target.value)}
-              className="rounded-md border border-slate-700 bg-[#0d1420] px-2.5 py-1.5 text-slate-200"
+              className="rounded-md border border-slate-700 bg-[#0A0E14] px-2.5 py-1.5 text-slate-100"
             >
               <option value="all">All confidence</option>
               <option value="high">High confidence</option>
@@ -396,7 +427,7 @@ export default function ScanReportPage() {
               aria-label="Verification filter"
               value={verificationFilter}
               onChange={(e) => setVerificationFilter(e.target.value as VerificationFilter)}
-              className="rounded-md border border-slate-700 bg-[#0d1420] px-2.5 py-1.5 text-slate-200"
+              className="rounded-md border border-slate-700 bg-[#0A0E14] px-2.5 py-1.5 text-slate-100"
             >
               <option value="all">All verification states</option>
               <option value="unverified">Unverified only</option>
@@ -407,7 +438,7 @@ export default function ScanReportPage() {
               aria-label="Check category filter"
               value={checkFilter}
               onChange={(e) => setCheckFilter(e.target.value)}
-              className="rounded-md border border-slate-700 bg-[#0d1420] px-2.5 py-1.5 text-slate-200"
+              className="rounded-md border border-slate-700 bg-[#0A0E14] px-2.5 py-1.5 text-slate-100"
             >
               <option value="all">All checks</option>
               {allChecks.map((c) => (
@@ -419,9 +450,8 @@ export default function ScanReportPage() {
           </div>
         </div>
 
-        {/* Grouped Findings List */}
         {groups.length === 0 ? (
-          <div className="rounded-xl border border-borderSubtle bg-panel p-8 text-center text-sm text-slate-400">
+          <div className="rounded-xl border border-borderSubtle bg-panel p-8 text-center text-sm text-slate-300">
             No findings match your current filters.
           </div>
         ) : (

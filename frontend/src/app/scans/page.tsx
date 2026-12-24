@@ -45,9 +45,11 @@ export default function ScansHistoryPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-100">Scan History</h1>
-          <p className="mt-1 text-sm text-slate-400">
-            Private to this browser · Scans are automatically deleted after 7 days. Coverage status is always shown next to every score.
+          <h1 className="font-display text-3xl font-bold tracking-tight text-slate-50">
+            Scan History
+          </h1>
+          <p className="mt-1 text-sm text-slate-300">
+            Private to this browser · Scans auto-delete after 7 days. Coverage status is shown beside every score.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -56,15 +58,15 @@ export default function ScansHistoryPage() {
               type="button"
               disabled={deleting}
               onClick={handleDeleteHistory}
-              className="inline-flex items-center gap-1.5 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-sm font-medium text-red-300 transition hover:bg-red-500/20 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-md border border-rose-400/40 bg-rose-500/10 px-3 py-1.5 text-sm font-medium text-rose-200 transition hover:bg-rose-500/20 disabled:opacity-50"
             >
-              <Trash2 className="h-3.5 w-3.5" />
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               Delete my history
             </button>
           )}
           <Link
             href="/"
-            className="rounded-md bg-sky-500 px-3 py-1.5 text-sm font-medium text-slate-950 transition hover:bg-sky-400"
+            className="rounded-md bg-lime-400 px-3.5 py-1.5 text-sm font-semibold text-slate-950 transition hover:bg-lime-300"
           >
             New Scan
           </Link>
@@ -72,21 +74,24 @@ export default function ScansHistoryPage() {
       </div>
 
       {loading && (
-        <div className="flex items-center gap-2 rounded-xl border border-borderSubtle bg-panel p-6 text-sm text-slate-400">
-          <Loader2 className="h-4 w-4 animate-spin" />
+        <div className="flex items-center gap-2 rounded-xl border border-borderSubtle bg-panel p-6 text-sm text-slate-300">
+          <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
           Loading scan history...
         </div>
       )}
 
       {error && (
-        <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-300">
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-400/40 bg-rose-500/10 p-4 text-sm text-rose-200"
+        >
           {error}
         </div>
       )}
 
       {!loading && !error && scans.length === 0 && (
-        <div className="rounded-xl border border-borderSubtle bg-panel p-10 text-center text-sm text-slate-400">
-          No scans yet. Upload a ZIP or scan a public GitHub repo to get started.
+        <div className="rounded-xl border border-borderSubtle bg-panel p-10 text-center text-sm text-slate-300">
+          No scans in this browser session yet. Upload a ZIP/folder or scan a public GitHub repo to start.
         </div>
       )}
 
@@ -101,31 +106,33 @@ export default function ScansHistoryPage() {
               <Link
                 key={scan.id}
                 href={`/scans/${scan.id}`}
-                className="flex flex-col gap-4 rounded-xl border border-borderSubtle bg-panel p-4 transition hover:border-slate-600 hover:bg-panelElevated sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-4 rounded-xl border border-borderSubtle bg-panel p-4 transition hover:border-lime-400/40 hover:bg-panelElevated sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="min-w-0 space-y-2">
                   <div className="flex items-center gap-2">
-                    <Icon className="h-4 w-4 shrink-0 text-slate-400" />
-                    <span className="truncate font-mono text-sm font-medium text-slate-100">
+                    <Icon className="h-4 w-4 shrink-0 text-lime-400" aria-hidden="true" />
+                    <span className="truncate font-mono text-sm font-medium text-slate-50">
                       {scan.target_label}
                     </span>
-                    <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[11px] uppercase text-slate-400">
+                    <span className="rounded border border-slate-700 bg-[#07090D] px-1.5 py-0.5 font-mono text-[10px] uppercase text-slate-300">
                       {scan.mode}
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
-                    <span>{new Date(scan.created_at).toLocaleString()}</span>
-                    {scan.files_scanned !== null && <span>{scan.files_scanned} files scanned</span>}
+                    <span className="tabular-nums">{new Date(scan.created_at).toLocaleString()}</span>
+                    {scan.files_scanned !== null && (
+                      <span className="tabular-nums">{scan.files_scanned} files scanned</span>
+                    )}
                     {scan.dismissed_count > 0 && (
-                      <span className="text-amber-300">{scan.dismissed_count} dismissed</span>
+                      <span className="text-amber-200">{scan.dismissed_count} dismissed</span>
                     )}
                   </div>
                   {scan.status === "failed" ? (
                     <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="inline-flex items-center rounded border border-red-500/40 bg-red-500/10 px-2 py-0.5 font-medium text-red-300">
+                      <span className="inline-flex items-center rounded border border-rose-400/45 bg-rose-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-rose-200">
                         Failed
                       </span>
-                      <span className="text-slate-400">
+                      <span className="text-slate-300">
                         {scan.error_message || "Scan failed before any checks could run."}
                       </span>
                     </div>
@@ -137,21 +144,23 @@ export default function ScansHistoryPage() {
                 <div className="flex shrink-0 items-center gap-4">
                   <div className="text-right">
                     {scan.status === "failed" ? (
-                      <div className="inline-flex items-center gap-2 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-1.5">
-                        <span className="font-mono text-sm font-semibold text-red-300">Failed</span>
+                      <div className="inline-flex items-center gap-2 rounded-lg border border-rose-400/45 bg-rose-500/15 px-3 py-1.5">
+                        <span className="font-mono text-sm font-semibold text-rose-200">
+                          Failed
+                        </span>
                       </div>
                     ) : (
                       <>
                         <div className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 ${tone.badge}`}>
-                          <span className={`font-mono text-lg font-semibold ${tone.text}`}>
+                          <span className={`font-display text-lg font-bold tabular-nums ${tone.text}`}>
                             {scan.score !== null ? scan.score : "—"}
                           </span>
-                          <span className="text-[11px] opacity-80">/ 100</span>
+                          <span className="font-mono text-[11px] opacity-85">/ 100</span>
                         </div>
                         {showAdjusted && (
-                          <div className="mt-1 text-[11px] text-slate-400">
+                          <div className="mt-1 text-[11px] text-slate-300">
                             Adjusted:{" "}
-                            <span className="font-mono font-medium text-slate-200">
+                            <span className="font-mono font-semibold text-slate-100 tabular-nums">
                               {scan.adjusted_score}
                             </span>
                           </div>
@@ -160,7 +169,7 @@ export default function ScansHistoryPage() {
                       </>
                     )}
                   </div>
-                  <ArrowRight className="h-4 w-4 text-slate-500" />
+                  <ArrowRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
                 </div>
               </Link>
             );

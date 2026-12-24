@@ -12,6 +12,7 @@ import {
   Loader2,
   Database,
   Info,
+  Shield,
 } from "lucide-react";
 import { fetchHealth, submitGithubScan, uploadFolderScan, uploadZipScan } from "@/lib/api";
 import type { HealthInfo } from "@/lib/types";
@@ -31,6 +32,12 @@ const SKIP_DIRS = new Set([
   ".cache",
   "coverage",
 ]);
+
+const SCAN_STAGES = [
+  "Uploading safely to an isolated temp folder...",
+  "Running Gitleaks, OSV-Scanner & Semgrep (static only)...",
+  "Masking secrets & building report...",
+];
 
 interface FolderEntry {
   file: File;
@@ -112,6 +119,7 @@ export default function HomePage() {
   const [dragging, setDragging] = useState(false);
   const [repoUrl, setRepoUrl] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [stageIdx, setStageIdx] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [health, setHealth] = useState<HealthInfo | null>(null);
 
@@ -120,6 +128,17 @@ export default function HomePage() {
       .then(setHealth)
       .catch(() => setHealth(null));
   }, []);
+
+  useEffect(() => {
+    if (!submitting) {
+      setStageIdx(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setStageIdx((i) => Math.min(i + 1, SCAN_STAGES.length - 1));
+    }, 3500);
+    return () => window.clearInterval(timer);
+  }, [submitting]);
 
   useEffect(() => {
     function resetForm() {
@@ -245,68 +264,89 @@ export default function HomePage() {
   return (
     <div className="space-y-8">
       <section className="space-y-3">
-        <h1 className="text-3xl font-semibold tracking-tight text-slate-100">
-          Find vulnerabilities in your vibe-coded app
+        <div className="inline-flex items-center gap-2 rounded-full border border-lime-400/30 bg-lime-400/10 px-3 py-1 font-mono text-[11px] font-medium uppercase tracking-wider text-lime-300">
+          <Shield className="h-3 w-3" aria-hidden="true" />
+          Static-Only · Localhost · Zero Execution
+        </div>
+        <h1 className="font-display text-3xl font-bold tracking-tight text-slate-50 sm:text-5xl">
+          Break your vibe-coded app{" "}
+          <span className="text-lime-400">before hackers do.</span>
         </h1>
-        <p className="max-w-2xl text-sm text-slate-400">
-          Static-only analysis using Gitleaks, OSV-Scanner, and Semgrep. Your code is never executed,
-          uploaded files and clones are deleted immediately after scanning, and discovered secrets are masked.
+        <p className="max-w-2xl text-sm leading-relaxed text-slate-300 sm:text-base">
+          Scan source code with Gitleaks, OSV-Scanner, and local Semgrep rules. Uploads are never
+          executed, secrets are masked, and every temporary copy is deleted immediately after scanning.
         </p>
       </section>
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2 rounded-xl border border-borderSubtle bg-panel p-6">
-          <div className="mb-5 flex flex-wrap gap-2 border-b border-borderSubtle pb-4">
+        <div className="rounded-xl border border-borderSubtle bg-panel p-5 sm:p-6 lg:col-span-2">
+          <div
+            role="tablist"
+            aria-label="Scan mode"
+            className="mb-5 flex flex-wrap gap-2 border-b border-borderSubtle pb-4"
+          >
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === "upload"}
               onClick={() => {
                 setTab("upload");
                 setError(null);
               }}
-              className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition ${
+              className={`inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium transition ${
                 tab === "upload"
-                  ? "bg-slate-800 text-slate-100 border border-slate-600"
-                  : "text-slate-400 hover:bg-slate-900 hover:text-slate-200 border border-transparent"
+                  ? "border-lime-400/50 bg-lime-400/10 text-lime-300"
+                  : "border-transparent text-slate-300 hover:bg-slate-800/70 hover:text-slate-50"
               }`}
             >
-              <Upload className="h-4 w-4" />
+              <Upload className="h-4 w-4" aria-hidden="true" />
               Upload ZIP or Folder
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === "github"}
               onClick={() => {
                 setTab("github");
                 setError(null);
               }}
-              className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition ${
+              className={`inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium transition ${
                 tab === "github"
-                  ? "bg-slate-800 text-slate-100 border border-slate-600"
-                  : "text-slate-400 hover:bg-slate-900 hover:text-slate-200 border border-transparent"
+                  ? "border-lime-400/50 bg-lime-400/10 text-lime-300"
+                  : "border-transparent text-slate-300 hover:bg-slate-800/70 hover:text-slate-50"
               }`}
             >
-              <Github className="h-4 w-4" />
+              <Github className="h-4 w-4" aria-hidden="true" />
               Public GitHub Repo
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === "live"}
               onClick={() => {
                 setTab("live");
                 setError(null);
               }}
-              className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition ${
+              className={`inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium transition ${
                 tab === "live"
-                  ? "bg-slate-800 text-slate-100 border border-slate-600"
-                  : "text-slate-400 hover:bg-slate-900 hover:text-slate-200 border border-transparent"
+                  ? "border-lime-400/50 bg-lime-400/10 text-lime-300"
+                  : "border-transparent text-slate-300 hover:bg-slate-800/70 hover:text-slate-50"
               }`}
             >
-              <Globe className="h-4 w-4" />
+              <Globe className="h-4 w-4" aria-hidden="true" />
               Live URL
+              <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                Phase 4
+              </span>
             </button>
           </div>
 
           {error && (
-            <div className="mb-4 flex items-start gap-2 rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <div
+              role="alert"
+              className="mb-4 flex items-start gap-2 rounded-lg border border-rose-400/40 bg-rose-500/10 p-3 text-sm text-rose-200"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{error}</span>
             </div>
           )}
@@ -320,35 +360,38 @@ export default function HomePage() {
                 }}
                 onDragLeave={() => setDragging(false)}
                 onDrop={handleDrop}
-                className={`flex flex-col items-center justify-center rounded-lg border border-dashed px-6 py-10 text-center transition ${
+                className={`flex min-h-[240px] flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-10 text-center transition ${
                   dragging
-                    ? "border-sky-400 bg-sky-500/10"
-                    : "border-slate-700 bg-[#0d1420] hover:border-slate-500"
+                    ? "border-lime-400 bg-lime-400/10 motion-safe:animate-drop-glow"
+                    : "border-slate-700 bg-[#0A0E14] hover:border-lime-400/50"
                 }`}
               >
-                <Upload className="mb-3 h-7 w-7 text-slate-400" />
-                <p className="text-sm font-medium text-slate-200">
+                <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-xl border border-lime-400/30 bg-lime-400/10 text-lime-300">
+                  <Upload className="h-7 w-7" aria-hidden="true" />
+                </div>
+                <p className="font-display text-lg font-semibold text-slate-100">
                   Drag &amp; drop a .zip archive or project folder here
                 </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Automatically skips node_modules, .git, and build output before uploading
+                <p className="mt-1.5 text-xs text-slate-400">
+                  Skips <code className="font-mono text-slate-300">node_modules</code>,{" "}
+                  <code className="font-mono text-slate-300">.git</code>, and build output before uploading
                 </p>
 
-                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                <div className="mt-5 flex flex-wrap justify-center gap-2.5">
                   <button
                     type="button"
                     onClick={() => zipInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-slate-600 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-100 hover:bg-slate-700"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-slate-600 bg-panelElevated px-4 py-2 text-xs font-medium text-slate-100 transition hover:border-lime-400/50 hover:text-lime-200"
                   >
-                    <Upload className="h-3.5 w-3.5" />
+                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                     Choose ZIP
                   </button>
                   <button
                     type="button"
                     onClick={() => folderInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-slate-600 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-100 hover:bg-slate-700"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-slate-600 bg-panelElevated px-4 py-2 text-xs font-medium text-slate-100 transition hover:border-lime-400/50 hover:text-lime-200"
                   >
-                    <FolderOpen className="h-3.5 w-3.5" />
+                    <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
                     Choose Folder
                   </button>
                 </div>
@@ -382,34 +425,35 @@ export default function HomePage() {
               </div>
 
               {selectedZip && (
-                <div className="rounded-lg border border-slate-700 bg-[#0d1420] p-3 text-xs text-slate-300">
-                  Selected ZIP: <span className="font-mono text-slate-100">{selectedZip.name}</span>{" "}
+                <div className="rounded-lg border border-slate-700 bg-[#0A0E14] p-3.5 font-mono text-xs text-slate-200">
+                  Selected ZIP: <span className="font-semibold text-lime-300">{selectedZip.name}</span>{" "}
                   ({formatBytes(selectedZip.size)})
                 </div>
               )}
 
               {folderSummary && (
-                <div className="space-y-2 rounded-lg border border-slate-700 bg-[#0d1420] p-4 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono font-medium text-slate-100">
+                <div className="space-y-2 rounded-lg border border-slate-700 bg-[#0A0E14] p-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-mono">
+                    <span className="font-semibold text-lime-300">
                       {folderSummary.folderName}/
                     </span>
-                    <span className="text-slate-300">
+                    <span className="tabular-nums text-slate-200">
                       {folderSummary.entries.length} files · {formatBytes(folderSummary.totalBytes)}
                     </span>
                   </div>
                   {skippedList.length > 0 && (
-                    <p className="text-slate-400">
+                    <p className="font-mono text-slate-300">
                       Skipped before upload:{" "}
                       {skippedList.map(([dir, cnt]) => `${dir} (${cnt})`).join(", ")}
                     </p>
                   )}
                   {folderSummary.envFileCount > 0 && (
-                    <div className="flex items-start gap-2 rounded border border-amber-500/30 bg-amber-500/10 p-2 text-amber-200">
-                      <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <div className="flex items-start gap-2 rounded-md border border-amber-400/40 bg-amber-500/10 p-2.5 text-amber-200">
+                      <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>
-                        {folderSummary.envFileCount} <code>.env</code> file(s) included — uploaded
-                        for secret scanning only, masked in results, and deleted immediately afterwards.
+                        {folderSummary.envFileCount}{" "}
+                        <code className="font-mono">.env</code> file(s) included — uploaded for
+                        secret scanning only, masked in results, and deleted immediately afterwards.
                       </span>
                     </div>
                   )}
@@ -419,51 +463,93 @@ export default function HomePage() {
               <button
                 type="submit"
                 disabled={submitting || (!selectedZip && !folderSummary)}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-sky-500 px-4 py-2.5 text-sm font-medium text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-lime-400 px-4 py-3 text-sm font-semibold text-slate-950 transition hover:bg-lime-300 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+                {submitting ? (
+                  <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
+                ) : (
+                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                )}
                 {submitting ? "Scanning..." : "Run static code scan"}
               </button>
+
+              {submitting && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="space-y-2 rounded-lg border border-lime-400/30 bg-[#0A0E14] p-3"
+                >
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                    <div className="h-full w-2/5 rounded-full bg-lime-400 motion-safe:animate-scan-sweep" />
+                  </div>
+                  <p className="font-mono text-xs text-lime-200">{SCAN_STAGES[stageIdx]}</p>
+                </div>
+              )}
             </form>
           )}
 
           {tab === "github" && (
             <form onSubmit={handleGithubSubmit} className="space-y-4">
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                <label
+                  htmlFor="github-repo-url"
+                  className="mb-1.5 block text-xs font-medium text-slate-200"
+                >
                   Public GitHub repository URL
                 </label>
                 <input
+                  id="github-repo-url"
                   type="url"
                   required
                   value={repoUrl}
                   onChange={(e) => setRepoUrl(e.target.value)}
                   placeholder="https://github.com/owner/repository"
-                  className="w-full rounded-lg border border-slate-700 bg-[#0d1420] px-3 py-2.5 font-mono text-sm text-slate-100 placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-700 bg-[#0A0E14] px-3.5 py-2.5 font-mono text-sm text-slate-100 placeholder-slate-400 focus:border-lime-400"
                 />
-                <p className="mt-1.5 text-xs text-slate-500">
+                <p className="mt-1.5 text-xs text-slate-400">
                   Public HTTPS repos only. Shallow-cloned with git hooks disabled and deleted immediately after scanning.
                 </p>
               </div>
               <button
                 type="submit"
                 disabled={submitting || !repoUrl.trim()}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-sky-500 px-4 py-2.5 text-sm font-medium text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-lime-400 px-4 py-3 text-sm font-semibold text-slate-950 transition hover:bg-lime-300 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Github className="h-4 w-4" />}
+                {submitting ? (
+                  <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
+                ) : (
+                  <Github className="h-4 w-4" aria-hidden="true" />
+                )}
                 {submitting ? "Cloning & scanning..." : "Scan public repository"}
               </button>
+
+              {submitting && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="space-y-2 rounded-lg border border-lime-400/30 bg-[#0A0E14] p-3"
+                >
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                    <div className="h-full w-2/5 rounded-full bg-lime-400 motion-safe:animate-scan-sweep" />
+                  </div>
+                  <p className="font-mono text-xs text-lime-200">{SCAN_STAGES[stageIdx]}</p>
+                </div>
+              )}
             </form>
           )}
 
           {tab === "live" && (
-            <div className="rounded-lg border border-slate-700 bg-[#0d1420] p-5 text-sm text-slate-300">
-              <p className="font-medium text-slate-100">Live URL scanning arrives in Phase 4</p>
-              <p className="mt-1.5 text-xs text-slate-400">
-                It will require domain ownership verification (DNS TXT record or{" "}
-                <code className="rounded bg-slate-800 px-1 py-0.5 font-mono">/.well-known/</code> file),
-                enforce IP-pinned SSRF protection on every redirect, run non-destructive header/CORS/exposure
-                checks, and scan same-origin JS bundles for exposed secrets.
+            <div className="rounded-lg border border-slate-700 bg-[#0A0E14] p-5 text-sm text-slate-200">
+              <p className="font-display font-semibold text-slate-50">
+                Live URL scanning arrives in Phase 4
+              </p>
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
+                Requires domain ownership verification (DNS TXT record or{" "}
+                <code className="rounded bg-slate-800 px-1 py-0.5 font-mono text-slate-200">
+                  /.well-known/
+                </code>{" "}
+                file), IP-pinned SSRF protection on every redirect, non-destructive header/CORS/exposure
+                checks, and secret scanning of same-origin JS bundles.
               </p>
             </div>
           )}
@@ -471,21 +557,21 @@ export default function HomePage() {
 
         <aside className="space-y-4">
           <div className="rounded-xl border border-borderSubtle bg-panel p-5">
-            <h2 className="mb-3 flex items-center gap-2 text-sm font-medium text-slate-200">
-              <Database className="h-4 w-4 text-slate-400" />
-              Scanner Status
+            <h2 className="mb-3 flex items-center gap-2 font-display text-sm font-semibold text-slate-100">
+              <Database className="h-4 w-4 text-lime-400" aria-hidden="true" />
+              Scanner Engine Status
             </h2>
             {health ? (
               <div className="space-y-3 text-xs">
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   {Object.entries(health.tools).map(([tool, installed]) => (
                     <div key={tool} className="flex items-center justify-between">
-                      <span className="font-mono text-slate-300">{tool}</span>
+                      <span className="font-mono text-slate-200">{tool}</span>
                       <span
-                        className={`rounded border px-1.5 py-0.5 ${
+                        className={`rounded border px-1.5 py-0.5 font-mono text-[11px] ${
                           installed
-                            ? "border-sky-500/30 bg-sky-500/10 text-sky-300"
-                            : "border-amber-500/40 bg-amber-500/10 text-amber-300"
+                            ? "border-lime-400/35 bg-lime-400/10 text-lime-200"
+                            : "border-amber-400/40 bg-amber-500/10 text-amber-200"
                         }`}
                       >
                         {installed ? "installed" : "missing"}
@@ -493,18 +579,23 @@ export default function HomePage() {
                     </div>
                   ))}
                 </div>
-                <div className="border-t border-slate-800 pt-2.5 text-slate-400">
+                <div className="border-t border-slate-800 pt-3 text-slate-300">
                   <div>
                     DB engine:{" "}
-                    <span className="font-mono text-slate-200">{health.database.engine}</span>
+                    <span className="font-mono font-semibold text-slate-100">
+                      {health.database.engine}
+                    </span>
                   </div>
-                  <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                  <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
                     {health.database.note}
                   </p>
                 </div>
+                <div className="border-t border-slate-800 pt-3 text-[11px] text-slate-400">
+                  Private to this browser via an HttpOnly session cookie. Scans auto-delete after 7 days.
+                </div>
               </div>
             ) : (
-              <p className="text-xs text-amber-300">
+              <p className="text-xs text-amber-200">
                 Backend unreachable at 127.0.0.1:8000. Start FastAPI to run scans.
               </p>
             )}

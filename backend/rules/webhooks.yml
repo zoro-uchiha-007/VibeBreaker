@@ -17,9 +17,13 @@ rules:
     patterns:
       - pattern-either:
           - pattern: |
-              $APP.post($ROUTE, async (req, res) => { $...BODY })
+              $APP.post($ROUTE, async ($REQ, $RES) => { $...BODY })
           - pattern: |
-              $APP.post($ROUTE, (req, res) => { $...BODY })
+              $APP.post($ROUTE, ($REQ, $RES) => { $...BODY })
+          - pattern: |
+              $APP.post($ROUTE, async function($REQ, $RES) { $...BODY })
+          - pattern: |
+              $APP.post($ROUTE, function($REQ, $RES) { $...BODY })
       - metavariable-regex:
           metavariable: $ROUTE
           regex: "(?i).*webhook.*"

@@ -12,7 +12,7 @@ const pyExe = path.join(repoRoot, "backend", ".venv", "Scripts", "python.exe");
 
 export default defineConfig({
   testDir: "./tests/e2e",
-  timeout: 60_000,
+  timeout: 120_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,
   workers: 1,

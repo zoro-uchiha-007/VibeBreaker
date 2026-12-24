@@ -143,3 +143,90 @@ def test_mixed_supported_and_unsupported_language_marks_partial(tmp_path: Path):
     assert res.files_analysed == 1
     assert ".java" in res.note
 
+
+def test_client_trust_aliased_body_vulnerable_and_safe(tmp_path: Path):
+    vuln = tmp_path / "vuln"
+    safe = tmp_path / "safe"
+    vuln.mkdir()
+    safe.mkdir()
+
+    (vuln / "billing.js").write_text(
+        "router.post('/subscribe', async (req, res) => {\n"
+        "  const payload = req.body;\n"
+        "  await chargeCard(payload.total);\n"
+        "  res.json({ ok: true });\n"
+        "});\n",
+        encoding="utf-8",
+    )
+    (safe / "billing.js").write_text(
+        "router.post('/subscribe', async (req, res) => {\n"
+        "  const payload = req.body;\n"
+        "  const plan = await db.plan.findUnique({ where: { id: payload.planId } });\n"
+        "  await chargeCard(plan.totalCents);\n"
+        "  res.json({ ok: true });\n"
+        "});\n",
+        encoding="utf-8",
+    )
+
+    vuln_res = ClientTrustCheck().run(ScanContext(mode="zip", target_path=vuln))
+    assert len(vuln_res.findings) >= 1
+    assert all(f.confidence in ("medium", "low") for f in vuln_res.findings)
+
+    safe_res = ClientTrustCheck().run(ScanContext(mode="zip", target_path=safe))
+    assert safe_res.findings == []
+
+
+def test_webhooks_alt_handler_names_vulnerable_and_safe(tmp_path: Path):
+    vuln = tmp_path / "vuln"
+    safe = tmp_path / "safe"
+    vuln.mkdir()
+    safe.mkdir()
+
+    (vuln / "hook.js").write_text(
+        "router.post('/hooks/lemon-squeezy-webhook', async (request, response) => {\n"
+        "  await activatePlan(request.body.userId);\n"
+        "  response.send('ok');\n"
+        "});\n",
+        encoding="utf-8",
+    )
+    (safe / "hook.js").write_text(
+        "router.post('/hooks/lemon-squeezy-webhook', async (request, response) => {\n"
+        "  const ok = crypto.timingSafeEqual(expectedSig, actualSig);\n"
+        "  if (!ok) return response.status(401).end();\n"
+        "  response.send('ok');\n"
+        "});\n",
+        encoding="utf-8",
+    )
+
+    vuln_res = WebhooksCheck().run(ScanContext(mode="zip", target_path=vuln))
+    assert len(vuln_res.findings) == 1
+
+    safe_res = WebhooksCheck().run(ScanContext(mode="zip", target_path=safe))
+    assert safe_res.findings == []
+
+
+def test_injection_xss_python_format_sql_vulnerable_and_safe(tmp_path: Path):
+    vuln = tmp_path / "vuln"
+    safe = tmp_path / "safe"
+    vuln.mkdir()
+    safe.mkdir()
+
+    (vuln / "repo.py").write_text(
+        "def remove_record(cur, record_id):\n"
+        "    cur.execute(\"DELETE FROM records WHERE id = '{}'\".format(record_id))\n",
+        encoding="utf-8",
+    )
+    (safe / "repo.py").write_text(
+        "def remove_record(cur, record_id):\n"
+        "    cur.execute(\"DELETE FROM records WHERE id = ?\", (record_id,))\n",
+        encoding="utf-8",
+    )
+
+    vuln_res = InjectionXssCheck().run(ScanContext(mode="zip", target_path=vuln))
+    assert len(vuln_res.findings) >= 1
+    assert any("sql injection" in f.title.lower() for f in vuln_res.findings)
+
+    safe_res = InjectionXssCheck().run(ScanContext(mode="zip", target_path=safe))
+    assert safe_res.findings == []
+
+

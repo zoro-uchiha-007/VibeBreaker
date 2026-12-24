@@ -31,9 +31,9 @@ export function scoreTone(score: number | null, coverage: CoverageMap | null | u
   const incomplete = hasIncompleteCoverage(coverage);
   if (score < 60) {
     return {
-      ring: "border-red-500/80",
-      text: "text-red-400",
-      badge: "bg-red-500/10 text-red-300 border-red-500/30",
+      ring: "border-rose-400/80",
+      text: "text-rose-400",
+      badge: "bg-rose-500/10 text-rose-200 border-rose-400/40",
       label: incomplete ? "Issues found · Incomplete coverage" : "Critical / high risk",
     };
   }
@@ -41,7 +41,7 @@ export function scoreTone(score: number | null, coverage: CoverageMap | null | u
     return {
       ring: "border-amber-400/80",
       text: "text-amber-300",
-      badge: "bg-amber-500/10 text-amber-300 border-amber-500/30",
+      badge: "bg-amber-500/10 text-amber-200 border-amber-400/40",
       label: "Incomplete coverage",
     };
   }
@@ -49,14 +49,14 @@ export function scoreTone(score: number | null, coverage: CoverageMap | null | u
     return {
       ring: "border-amber-400/80",
       text: "text-amber-300",
-      badge: "bg-amber-500/10 text-amber-300 border-amber-500/30",
+      badge: "bg-amber-500/10 text-amber-200 border-amber-400/40",
       label: "Review findings",
     };
   }
   return {
-    ring: "border-sky-400/80",
-    text: "text-sky-300",
-    badge: "bg-sky-500/10 text-sky-300 border-sky-500/30",
+    ring: "border-lime-400/80",
+    text: "text-lime-300",
+    badge: "bg-lime-400/10 text-lime-200 border-lime-400/40",
     label: "No issues in checks that ran",
   };
 }

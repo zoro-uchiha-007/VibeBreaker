@@ -52,7 +52,7 @@ test.describe("VibeBreaker E2E (isolated temp DB, headless Chromium)", () => {
     await expect(page.getByText("gitleaks")).toBeVisible();
 
     // Switch to GitHub tab, enter invalid URL and trigger error
-    await page.getByRole("button", { name: "Public GitHub Repo" }).click();
+    await page.getByRole("tab", { name: "Public GitHub Repo" }).click();
     const urlInput = page.getByPlaceholder("https://github.com/owner/repository");
     await urlInput.fill("https://not-github.example.com/foo/bar");
     await page.getByRole("button", { name: "Scan public repository" }).click();
@@ -68,7 +68,7 @@ test.describe("VibeBreaker E2E (isolated temp DB, headless Chromium)", () => {
 
   test("2. Upload ZIP, view grouped report, dismiss & restore, filters, XSS plain text", async ({ page }) => {
     await page.goto("/");
-    await page.locator('input[type="file"]').setInputFiles(groupedZip);
+    await page.locator('input[type="file"][accept=".zip,application/zip"]').setInputFiles(groupedZip);
     await expect(page.getByText("grouped-demo.zip")).toBeVisible();
     await page.getByRole("button", { name: "Run static code scan" }).click();
 
@@ -111,6 +111,7 @@ test.describe("VibeBreaker E2E (isolated temp DB, headless Chromium)", () => {
     await page.getByRole("button", { name: /dismissed \(1\)/i }).click();
     await expect(page.getByText("Playwright false positive check")).toBeVisible();
 
+    await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: path.join(SHOT_DIR, "03-report-dismissed.png"), fullPage: true });
 
     // Restore finding (click to expand row first in Dismissed tab)
@@ -125,11 +126,22 @@ test.describe("VibeBreaker E2E (isolated temp DB, headless Chromium)", () => {
     await checkFilter.selectOption("all");
     await page.getByPlaceholder("Search file, rule, message...").fill("nonexistent-xyz-token");
     await expect(page.getByText("No findings match your current filters.")).toBeVisible();
+    await page.getByPlaceholder("Search file, rule, message...").fill("");
+
+    // Verify narrow mobile width (390x844) inside the SAME session so the report loads
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const overflow = await page.evaluate(() => {
+      return document.documentElement.scrollWidth > document.documentElement.clientWidth + 2;
+    });
+    expect(overflow).toBe(false);
+    await page.screenshot({ path: path.join(SHOT_DIR, "05-mobile-report.png"), fullPage: true });
+    await page.setViewportSize({ width: 1280, height: 800 });
   });
 
   test("3. Failed / empty scan shows Failed with reason (not 0 ran)", async ({ page }) => {
     await page.goto("/");
-    await page.locator('input[type="file"]').setInputFiles(emptyZip);
+    await page.locator('input[type="file"][accept=".zip,application/zip"]').setInputFiles(emptyZip);
     await page.getByRole("button", { name: "Run static code scan" }).click();
     await page.waitForURL(/\/scans\/[0-9a-f-]+$/);
 
@@ -147,16 +159,8 @@ test.describe("VibeBreaker E2E (isolated temp DB, headless Chromium)", () => {
     await page.screenshot({ path: path.join(SHOT_DIR, "04-history-with-failed.png"), fullPage: true });
   });
 
-  test("4. Narrow mobile width (390x844) renders cleanly without horizontal overflow", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(reportUrl || "/scans");
-    await expect(page.getByText("VibeBreaker")).toBeVisible();
-
-    const overflow = await page.evaluate(() => {
-      return document.documentElement.scrollWidth > document.documentElement.clientWidth + 2;
-    });
-    expect(overflow).toBe(false);
-
-    await page.screenshot({ path: path.join(SHOT_DIR, "05-mobile-report.png"), fullPage: true });
+  test("4. Separate browser session cannot open another session's report (404)", async ({ page }) => {
+    await page.goto(reportUrl || "/scans/nonexistent-id");
+    await expect(page.getByText(/Scan report not found/i)).toBeVisible();
   });
 });

@@ -20,7 +20,7 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      A SQL query is built using an f-string or string formatting directly in `execute()`.
+      A SQL query is built using an f-string or `.format()` directly in `execute()`.
       This exposes your database to SQL injection if user input reaches the query.
     metadata:
       vb_title: Potential SQL injection in Python execute()
@@ -30,10 +30,27 @@ rules:
         Pass parameters separately to `cursor.execute("SELECT ... WHERE id = ?", (user_id,))`
         instead of formatting values directly into the SQL string.
     patterns:
-      - pattern: '$CURSOR.execute($SQL)'
+      - pattern-either:
+          - pattern: '$CURSOR.execute($SQL)'
+          - pattern: '$CURSOR.execute($SQL.format(...))'
       - metavariable-regex:
           metavariable: $SQL
-          regex: "(?is)^f[\"'].*(SELECT|INSERT|UPDATE|DELETE).*\\{"
+          regex: "(?is)^(f[\"']|[\"']).*(SELECT|INSERT|UPDATE|DELETE).*\\{"
+
+  - id: vb-py-sql-format-injection
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A SQL query is built using `.format()` or `%` formatting inside `execute()`.
+      This exposes your database to SQL injection if user input reaches the query.
+    metadata:
+      vb_title: Potential SQL injection in Python execute() (.format)
+      vb_severity: critical
+      vb_confidence: high
+      vb_fix: >-
+        Pass parameters as a separate tuple: `cursor.execute("DELETE FROM items WHERE id = ?", (item_id,))`.
+    patterns:
+      - pattern-regex: "(?i)\\.execute\\s*\\(\\s*[\"'][^\"']*(?:SELECT|INSERT|UPDATE|DELETE)[^\"']*[\"']\\s*\\.format\\s*\\("
 
   - id: vb-react-dangerously-set-inner-html
     languages: [javascript, typescript]
