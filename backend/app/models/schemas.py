@@ -20,6 +20,13 @@ class FindingOut(BaseModel):
     ai_prompt: str
     fingerprint: str
     metadata: dict[str, Any] | None = None
+    dismissed: bool = False
+    dismissal_reason: str | None = None
+    dismissed_at: datetime | None = None
+
+
+class DismissFindingRequest(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=500, description="Why this finding is a false positive")
 
 
 class ScanSummaryOut(BaseModel):
@@ -29,6 +36,10 @@ class ScanSummaryOut(BaseModel):
     status: str
     files_scanned: int | None = None
     score: int | None = None
+    adjusted_score: int | None = None
+    dismissed_count: int = 0
+    score_label: str | None = None
+    coverage: dict[str, list[str]] | None = None
     summary_counts: dict[str, int] | None = None
     database_engine: str | None = None
     created_at: datetime
@@ -37,6 +48,7 @@ class ScanSummaryOut(BaseModel):
 
 class ScanDetailOut(ScanSummaryOut):
     score_breakdown: dict[str, Any] | None = None
+    adjusted_score_breakdown: dict[str, Any] | None = None
     checks_ran: list[dict[str, Any]] | None = None
     checks_skipped: list[dict[str, Any]] | None = None
     error_message: str | None = None

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
@@ -19,16 +20,70 @@ from app.core.safe_archive import (
     safe_extract_zip,
     validate_github_url,
 )
+from app.core.scoring import ScoreItem, calculate_score
 from app.db.database import get_db
-from app.db.models import Scan
-from app.models.schemas import FindingOut, GitHubScanRequest, ScanDetailOut, ScanSummaryOut
+from app.db.models import Finding, Scan
+from app.models.schemas import (
+    DismissFindingRequest,
+    FindingOut,
+    GitHubScanRequest,
+    ScanDetailOut,
+    ScanSummaryOut,
+)
 
 
 router = APIRouter(prefix="/api/scans", tags=["scans"])
 registry = build_default_registry()
 
 
+def _coverage_from_scan(scan: Scan) -> dict[str, list[str]]:
+    bd = scan.score_breakdown or {}
+    cov = bd.get("coverage")
+    if isinstance(cov, dict):
+        return cov
+    return {"ran": [], "partial": [], "not_checked": [], "not_run": [], "error": []}
+
+
+def _compute_adjusted_score(scan: Scan) -> tuple[int | None, dict | None, int]:
+    dismissed_count = sum(1 for f in scan.findings if f.dismissed)
+    if scan.score is None:
+        return None, None, dismissed_count
+    if dismissed_count == 0:
+        return scan.score, scan.score_breakdown, 0
+
+    active_items = [
+        ScoreItem(check_id=f.check_id, severity=f.severity, confidence=f.confidence)
+        for f in scan.findings
+        if not f.dismissed
+    ]
+    adj_score, adj_breakdown = calculate_score(active_items, coverage=_coverage_from_scan(scan))
+    return adj_score, adj_breakdown, dismissed_count
+
+
+def _to_finding_out(f: Finding) -> FindingOut:
+    return FindingOut(
+        id=f.id,
+        check_id=f.check_id,
+        title=f.title,
+        severity=f.severity,
+        confidence=f.confidence,
+        tool_used=f.tool_used,
+        location=f.location,
+        code_snippet=f.code_snippet,
+        explanation=f.explanation,
+        suggested_fix=f.suggested_fix,
+        ai_prompt=f.ai_prompt,
+        fingerprint=f.fingerprint,
+        metadata=f.metadata_json,
+        dismissed=bool(f.dismissed),
+        dismissal_reason=f.dismissal_reason,
+        dismissed_at=f.dismissed_at,
+    )
+
+
 def _to_summary(scan: Scan) -> ScanSummaryOut:
+    adj_score, _, dismissed_count = _compute_adjusted_score(scan)
+    bd = scan.score_breakdown or {}
     return ScanSummaryOut(
         id=scan.id,
         mode=scan.mode,
@@ -36,6 +91,10 @@ def _to_summary(scan: Scan) -> ScanSummaryOut:
         status=scan.status,
         files_scanned=scan.files_scanned,
         score=scan.score,
+        adjusted_score=adj_score,
+        dismissed_count=dismissed_count,
+        score_label=bd.get("score_label"),
+        coverage=_coverage_from_scan(scan),
         summary_counts=scan.summary_counts,
         database_engine=scan.database_engine,
         created_at=scan.created_at,
@@ -44,6 +103,8 @@ def _to_summary(scan: Scan) -> ScanSummaryOut:
 
 
 def _to_detail(scan: Scan) -> ScanDetailOut:
+    adj_score, adj_breakdown, dismissed_count = _compute_adjusted_score(scan)
+    bd = scan.score_breakdown or {}
     return ScanDetailOut(
         id=scan.id,
         mode=scan.mode,
@@ -51,32 +112,20 @@ def _to_detail(scan: Scan) -> ScanDetailOut:
         status=scan.status,
         files_scanned=scan.files_scanned,
         score=scan.score,
+        adjusted_score=adj_score,
+        dismissed_count=dismissed_count,
+        score_label=bd.get("score_label"),
+        coverage=_coverage_from_scan(scan),
         summary_counts=scan.summary_counts,
         database_engine=scan.database_engine,
         created_at=scan.created_at,
         completed_at=scan.completed_at,
         score_breakdown=scan.score_breakdown,
+        adjusted_score_breakdown=adj_breakdown,
         checks_ran=scan.checks_ran,
         checks_skipped=scan.checks_skipped,
         error_message=scan.error_message,
-        findings=[
-            FindingOut(
-                id=f.id,
-                check_id=f.check_id,
-                title=f.title,
-                severity=f.severity,
-                confidence=f.confidence,
-                tool_used=f.tool_used,
-                location=f.location,
-                code_snippet=f.code_snippet,
-                explanation=f.explanation,
-                suggested_fix=f.suggested_fix,
-                ai_prompt=f.ai_prompt,
-                fingerprint=f.fingerprint,
-                metadata=f.metadata_json,
-            )
-            for f in scan.findings
-        ],
+        findings=[_to_finding_out(f) for f in scan.findings],
     )
 
 
@@ -92,6 +141,71 @@ def get_scan(scan_id: str, db: Session = Depends(get_db)):
     scan = db.query(Scan).filter(Scan.id == scan_id).first()
     if not scan:
         raise HTTPException(status_code=404, detail="Scan not found.")
+    return _to_detail(scan)
+
+
+@router.post("/{scan_id}/findings/{finding_id}/dismiss", response_model=ScanDetailOut)
+def dismiss_finding(
+    scan_id: str,
+    finding_id: str,
+    payload: DismissFindingRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    scan = db.query(Scan).filter(Scan.id == scan_id).first()
+    if not scan:
+        raise HTTPException(status_code=404, detail="Scan not found.")
+    finding = db.query(Finding).filter(Finding.id == finding_id, Finding.scan_id == scan_id).first()
+    if not finding:
+        raise HTTPException(status_code=404, detail="Finding not found.")
+
+    finding.dismissed = True
+    finding.dismissal_reason = payload.reason.strip()
+    finding.dismissed_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(scan)
+
+    log_audit(
+        db,
+        event_type="finding_dismissed",
+        status="completed",
+        scan_id=scan.id,
+        target=finding.location,
+        client_ip=request.client.host if request.client else "unknown",
+        details={"finding_id": finding.id, "reason": finding.dismissal_reason},
+    )
+    return _to_detail(scan)
+
+
+@router.post("/{scan_id}/findings/{finding_id}/restore", response_model=ScanDetailOut)
+def restore_finding(
+    scan_id: str,
+    finding_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    scan = db.query(Scan).filter(Scan.id == scan_id).first()
+    if not scan:
+        raise HTTPException(status_code=404, detail="Scan not found.")
+    finding = db.query(Finding).filter(Finding.id == finding_id, Finding.scan_id == scan_id).first()
+    if not finding:
+        raise HTTPException(status_code=404, detail="Finding not found.")
+
+    finding.dismissed = False
+    finding.dismissal_reason = None
+    finding.dismissed_at = None
+    db.commit()
+    db.refresh(scan)
+
+    log_audit(
+        db,
+        event_type="finding_restored",
+        status="completed",
+        scan_id=scan.id,
+        target=finding.location,
+        client_ip=request.client.host if request.client else "unknown",
+        details={"finding_id": finding.id},
+    )
     return _to_detail(scan)
 
 
@@ -126,7 +240,6 @@ async def scan_code_zip(
 
         extract_dir.mkdir(parents=True, exist_ok=True)
         safe_extract_zip(zip_path, extract_dir)
-        # Remove the original zip right away; extracted folder is removed in pipeline finally block
         zip_path.unlink(missing_ok=True)
     except UnsafeArchiveError as exc:
         cleanup_dir(temp_root)

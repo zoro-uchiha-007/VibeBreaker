@@ -55,6 +55,9 @@ class Finding(Base):
     ai_prompt = Column(Text, nullable=False)
     fingerprint = Column(String(128), nullable=False, index=True)
     metadata_json = Column("metadata", JSON, nullable=True)
+    dismissed = Column(Boolean, nullable=False, default=False)
+    dismissal_reason = Column(Text, nullable=True)
+    dismissed_at = Column(DateTime(timezone=True), nullable=True)
 
     scan = relationship("Scan", back_populates="findings")
 
