@@ -28,7 +28,7 @@ def _fingerprint(*parts: str) -> str:
 def _normalize_table(name: str) -> str:
     cleaned = name.strip().strip('"`').lower()
     if "." in cleaned:
-        cleaned = cleaned.split(".")[-1]
+        cleaned = cleaned.split(".")[-1].strip('"`')
     return cleaned
 
 
@@ -146,13 +146,15 @@ class DatabaseRulesCheck(CheckBase):
                 tool_used="sql-rls-gap-check",
                 note=f"{sg_res.note} Only SQL missing-RLS gap check ran.",
                 findings=findings,
+                files_analysed=len(sql_files),
             )
 
         return CheckResult(
             check_id=self.id,
             check_name=self.name,
-            status=sg_res.status,
+            status="ran" if sg_res.status in ("ran", "not_checked") else sg_res.status,
             tool_used="semgrep + sql-rls-gap-check",
             note=f"{sg_res.note} Inspected {len(sql_files)} SQL file(s) and {len(rule_files)} Firebase rules file(s).",
             findings=findings,
+            files_analysed=len(sql_files) + len(rule_files),
         )

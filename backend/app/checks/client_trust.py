@@ -26,6 +26,7 @@ class ClientTrustCheck(CheckBase):
             target_path=context.target_path,
             default_severity="high",
             default_confidence="medium",
+            supported_exts={".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"},
             max_confidence="medium",
             explanation_fallback="This handler appears to trust sensitive price or permission fields from the client.",
             fix_fallback="Look up prices and assign user roles exclusively on the server.",

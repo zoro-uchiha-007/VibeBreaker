@@ -14,10 +14,33 @@ from app.core.tools import find_tool
 
 
 RULES_DIR = Path(__file__).resolve().parent.parent.parent / "rules"
+SKIP_DIRS = {"node_modules", ".git", ".venv", "venv", "__pycache__", ".next", "dist", "build"}
+
+# Common source code extensions outside our JS/TS/Python Semgrep rule sets
+UNSUPPORTED_CODE_EXTS = {
+    ".java", ".kt", ".kts", ".go", ".rb", ".php", ".rs", ".cs", ".swift",
+    ".c", ".cpp", ".cc", ".h", ".hpp", ".scala", ".dart", ".vue", ".svelte",
+}
 
 
 def _fingerprint(*parts: str) -> str:
     return hashlib.sha256("|".join(parts).encode("utf-8", errors="ignore")).hexdigest()[:24]
+
+
+def _find_supported_and_unsupported_files(root: Path, supported_exts: set[str]) -> tuple[int, int, list[str]]:
+    sup_count = 0
+    unsup_count = 0
+    unsup_exts: set[str] = set()
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+        for name in filenames:
+            ext = Path(name).suffix.lower()
+            if ext in supported_exts:
+                sup_count += 1
+            elif ext in UNSUPPORTED_CODE_EXTS:
+                unsup_count += 1
+                unsup_exts.add(ext)
+    return sup_count, unsup_count, sorted(unsup_exts)
 
 
 def run_semgrep_check(
@@ -28,14 +51,16 @@ def run_semgrep_check(
     target_path: Path,
     default_severity: str,
     default_confidence: str,
+    supported_exts: set[str] | None = None,
     max_confidence: str | None = None,
     explanation_fallback: str,
     fix_fallback: str,
 ) -> CheckResult:
     """
     Run local Semgrep YAML rules offline (--metrics=off) against `target_path`.
-    Never duplicates Semgrep rules in Python.
-    Marks the check `not_run` if Semgrep is unavailable.
+    - Returns `not_run` if Semgrep is unavailable.
+    - Returns `not_checked` if 0 supported files were analysed.
+    - Returns `partial` if unsupported source files were skipped or Semgrep reported errors.
     """
     semgrep_bin = find_tool("semgrep")
     if not semgrep_bin:
@@ -45,6 +70,7 @@ def run_semgrep_check(
             status="not_run",
             tool_used="semgrep",
             note="Semgrep binary is not installed; check was not run.",
+            files_analysed=0,
         )
 
     rule_path = RULES_DIR / rule_filename
@@ -55,7 +81,26 @@ def run_semgrep_check(
             status="error",
             tool_used="semgrep",
             note=f"Local Semgrep rule file missing: {rule_filename}",
+            files_analysed=0,
         )
+
+    # Fast pre-flight: skip spawning Semgrep when 0 supported files exist
+    if supported_exts is not None:
+        sup_count, unsup_count, unsup_exts = _find_supported_and_unsupported_files(target_path, supported_exts)
+        if sup_count == 0:
+            note = "No supported files found for this check (0 files analysed)."
+            if unsup_count:
+                note += f" Skipped {unsup_count} unsupported code file(s) ({', '.join(unsup_exts)})."
+            return CheckResult(
+                check_id=check_id,
+                check_name=check_name,
+                status="not_checked",
+                tool_used="semgrep",
+                note=note,
+                files_analysed=0,
+            )
+    else:
+        unsup_count, unsup_exts = 0, []
 
     env = os.environ.copy()
     env["SEMGREP_SEND_METRICS"] = "off"
@@ -75,6 +120,7 @@ def run_semgrep_check(
         proc = subprocess.run(
             cmd,
             env=env,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -89,6 +135,7 @@ def run_semgrep_check(
             status="partial",
             tool_used="semgrep",
             note="Semgrep scan timed out.",
+            files_analysed=0,
         )
     except OSError as exc:
         return CheckResult(
@@ -97,6 +144,7 @@ def run_semgrep_check(
             status="error",
             tool_used="semgrep",
             note=f"Failed to execute Semgrep: {type(exc).__name__}.",
+            files_analysed=0,
         )
 
     stdout = (proc.stdout or "").strip()
@@ -107,6 +155,7 @@ def run_semgrep_check(
             status="partial",
             tool_used="semgrep",
             note=f"Semgrep exited with code {proc.returncode} and did not return JSON.",
+            files_analysed=0,
         )
 
     try:
@@ -118,6 +167,23 @@ def run_semgrep_check(
             status="partial",
             tool_used="semgrep",
             note="Semgrep returned invalid JSON.",
+            files_analysed=0,
+        )
+
+    scanned_paths = (data.get("paths") or {}).get("scanned") or []
+    files_analysed = len(scanned_paths)
+
+    if files_analysed == 0:
+        note = "No supported files found for this check (0 files analysed)."
+        if unsup_count:
+            note += f" Skipped {unsup_count} unsupported code file(s) ({', '.join(unsup_exts)})."
+        return CheckResult(
+            check_id=check_id,
+            check_name=check_name,
+            status="not_checked",
+            tool_used="semgrep",
+            note=note,
+            files_analysed=0,
         )
 
     findings: list[FindingDraft] = []
@@ -142,7 +208,6 @@ def run_semgrep_check(
         title = str(meta.get("vb_title") or short_rule.replace("-", " ").title())
         suggested_fix = str(meta.get("vb_fix") or fix_fallback).strip()
 
-        # Enforce heuristic confidence ceiling (medium or low)
         if max_confidence == "medium" and conf == "high":
             conf = "medium"
         elif max_confidence == "low":
@@ -190,8 +255,11 @@ def run_semgrep_check(
         )
 
     errors = data.get("errors") or []
-    note = f"Semgrep completed with local rule set ({rule_filename})."
+    note = f"Semgrep analysed {files_analysed} file(s) with local rule set ({rule_filename})."
     status = "ran"
+    if unsup_count:
+        status = "partial"
+        note += f" Skipped {unsup_count} unsupported code file(s) ({', '.join(unsup_exts)})."
     if errors:
         status = "partial"
         note += f" ({len(errors)} parse/scanner warning(s) reported by Semgrep.)"
@@ -203,4 +271,5 @@ def run_semgrep_check(
         tool_used="semgrep",
         note=note,
         findings=findings,
+        files_analysed=files_analysed,
     )

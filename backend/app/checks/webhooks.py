@@ -26,6 +26,7 @@ class WebhooksCheck(CheckBase):
             target_path=context.target_path,
             default_severity="critical",
             default_confidence="high",
+            supported_exts={".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"},
             explanation_fallback="This webhook handler does not appear to verify the provider signature.",
             fix_fallback="Verify webhook signatures using the provider SDK (`constructEvent`) or constant-time HMAC.",
         )

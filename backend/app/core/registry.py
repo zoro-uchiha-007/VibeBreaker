@@ -44,6 +44,7 @@ class CheckResult:
     tool_used: str
     note: str = ""
     findings: list[FindingDraft] = field(default_factory=list)
+    files_analysed: int | None = None
 
 
 class CheckBase(ABC):

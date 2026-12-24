@@ -26,6 +26,7 @@ class RateLimitingCheck(CheckBase):
             target_path=context.target_path,
             default_severity="medium",
             default_confidence="medium",
+            supported_exts={".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"},
             max_confidence="medium",
             explanation_fallback="This auth or paid AI endpoint may lack rate limiting.",
             fix_fallback="Add rate-limit middleware before login, signup, and paid AI API routes.",

@@ -134,6 +134,7 @@ def run_scan_pipeline(
                 "status": result.status,
                 "tool_used": result.tool_used,
                 "finding_count": len(result.findings),
+                "files_analysed": result.files_analysed,
                 "note": result.note,
             }
             coverage.setdefault(result.status, []).append(result.check_id)

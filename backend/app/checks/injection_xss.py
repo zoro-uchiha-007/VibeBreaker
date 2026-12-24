@@ -26,6 +26,7 @@ class InjectionXssCheck(CheckBase):
             target_path=context.target_path,
             default_severity="high",
             default_confidence="high",
+            supported_exts={".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".py"},
             explanation_fallback="Unsafe SQL construction or HTML/code execution pattern detected.",
             fix_fallback="Use parameterized SQL queries and render untrusted content as plain text.",
         )

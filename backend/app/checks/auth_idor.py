@@ -26,6 +26,7 @@ class AuthIdorCheck(CheckBase):
             target_path=context.target_path,
             default_severity="high",
             default_confidence="medium",
+            supported_exts={".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".py"},
             max_confidence="medium",
             explanation_fallback="This route may lack authentication or ownership checks (IDOR).",
             fix_fallback="Require authentication middleware and scope queries by the logged-in user ID.",

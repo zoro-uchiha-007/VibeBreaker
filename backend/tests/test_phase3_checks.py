@@ -121,3 +121,25 @@ def test_missing_semgrep_marks_checks_not_run(tmp_path: Path, monkeypatch):
     assert WebhooksCheck().run(ScanContext(mode="zip", target_path=tmp_path)).status == "not_run"
     # database_rules still runs SQL missing-RLS gap check, so it is partial (not ran)
     assert DatabaseRulesCheck().run(ScanContext(mode="zip", target_path=tmp_path)).status == "partial"
+
+
+def test_unsupported_language_only_marks_not_checked(tmp_path: Path):
+    (tmp_path / "MainActivity.java").write_text("public class MainActivity {}\n", encoding="utf-8")
+    (tmp_path / "Helper.kt").write_text("class Helper\n", encoding="utf-8")
+
+    for check in (AuthIdorCheck(), ClientTrustCheck(), WebhooksCheck(), InjectionXssCheck(), RateLimitingCheck()):
+        res = check.run(ScanContext(mode="zip", target_path=tmp_path))
+        assert res.status == "not_checked", f"{check.id} should be not_checked on Java/Kotlin-only project"
+        assert res.files_analysed == 0
+        assert "unsupported" in res.note.lower()
+
+
+def test_mixed_supported_and_unsupported_language_marks_partial(tmp_path: Path):
+    (tmp_path / "index.ts").write_text("export const x = 1;\n", encoding="utf-8")
+    (tmp_path / "MainActivity.java").write_text("public class MainActivity {}\n", encoding="utf-8")
+
+    res = InjectionXssCheck().run(ScanContext(mode="zip", target_path=tmp_path))
+    assert res.status == "partial"
+    assert res.files_analysed == 1
+    assert ".java" in res.note
+
