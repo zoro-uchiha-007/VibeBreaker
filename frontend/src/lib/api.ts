@@ -116,6 +116,38 @@ export async function uploadFolderScan(
   return res.json();
 }
 
+export interface ScanProgressState {
+  scan_id: string;
+  status: "queued" | "running" | "completed" | "failed";
+  stage: string;
+  completed_steps: number;
+  total_steps: number;
+  percent: number;
+  error_message: string | null;
+}
+
+export async function startGithubScanAsync(repoUrl: string): Promise<{ scan_id: string; status: string; total_steps: number }> {
+  const res = await fetch("/api/scans/github/start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ repo_url: repoUrl }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: `GitHub scan failed to start (HTTP ${res.status}).` }));
+    throw new Error(err.detail || `GitHub scan failed to start (HTTP ${res.status}).`);
+  }
+  return res.json();
+}
+
+export async function fetchScanProgress(scanId: string): Promise<ScanProgressState> {
+  const res = await fetch(`/api/scans/${encodeURIComponent(scanId)}/progress`, { cache: "no-store" });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: `Failed to fetch progress (HTTP ${res.status}).` }));
+    throw new Error(err.detail || `Failed to fetch progress (HTTP ${res.status}).`);
+  }
+  return res.json();
+}
+
 export async function submitGithubScan(repoUrl: string): Promise<ScanDetail> {
   const res = await fetch("/api/scans/github", {
     method: "POST",

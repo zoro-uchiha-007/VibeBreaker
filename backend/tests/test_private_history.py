@@ -141,3 +141,40 @@ def test_cross_site_state_changing_requests_are_blocked():
             headers={"Sec-Fetch-Site": "cross-site"},
         )
         assert res_fetch_site.status_code == 403
+
+
+def test_github_async_start_validation_and_progress_isolation():
+    from app.core.progress import progress_store
+
+    with TestClient(app) as client_a, TestClient(app) as client_b:
+        # Invalid URL rejected with 400
+        bad = client_a.post(
+            "/api/scans/github/start",
+            json={"repo_url": "https://evil.example.com/owner/repo"},
+        )
+        assert bad.status_code == 400
+
+        # Create a session-owned scan record + live progress entry for Browser A
+        res_a = client_a.post(
+            "/api/scans/code",
+            files={"file": ("prog-a.zip", _sample_zip(), "application/zip")},
+        )
+        assert res_a.status_code == 200
+        scan_a_id = res_a.json()["id"]
+        token_a = client_a.cookies.get(SESSION_COOKIE_NAME)
+        assert token_a
+
+        progress_store.init(scan_a_id, hash_session_token(token_a), total_steps=4, stage="Testing")
+        progress_store.update(scan_a_id, stage="Running secrets", completed_steps=2, total_steps=4)
+
+        # Browser A sees real percentage (2 / 4 = 50%)
+        prog_a = client_a.get(f"/api/scans/{scan_a_id}/progress")
+        assert prog_a.status_code == 200
+        data_a = prog_a.json()
+        assert data_a["completed_steps"] == 2
+        assert data_a["total_steps"] == 4
+        assert data_a["percent"] == 50
+        assert data_a["stage"] == "Running secrets"
+
+        # Browser B cannot read Browser A's progress (404)
+        assert client_b.get(f"/api/scans/{scan_a_id}/progress").status_code == 404

@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal
+from typing import Callable, Literal
 
 from sqlalchemy.orm import Session
 
@@ -59,6 +59,8 @@ def run_scan_pipeline(
     owner_session_hash: str | None = None,
     client_ip: str | None = None,
     cleanup_path=None,
+    existing_scan: Scan | None = None,
+    on_progress: Callable[[str, int, int], None] | None = None,
 ) -> Scan:
     """
     Execute all registered checks for the given mode, score the findings,
@@ -66,16 +68,23 @@ def run_scan_pipeline(
     An empty upload or failed/empty clone is never scored 100.
     """
     db_status = get_database_status()
-    scan = Scan(
-        owner_session_hash=owner_session_hash,
-        mode=mode,
-        target_label=target_label,
-        status="running",
-        database_engine=db_status["engine"],
-    )
-    db.add(scan)
-    db.commit()
-    db.refresh(scan)
+    if existing_scan is not None:
+        scan = existing_scan
+        scan.status = "running"
+        scan.database_engine = db_status["engine"]
+        db.commit()
+        db.refresh(scan)
+    else:
+        scan = Scan(
+            owner_session_hash=owner_session_hash,
+            mode=mode,
+            target_label=target_label,
+            status="running",
+            database_engine=db_status["engine"],
+        )
+        db.add(scan)
+        db.commit()
+        db.refresh(scan)
 
     context.scan_id = scan.id
     check_mode: CheckMode = "live" if mode == "live" else "code"
@@ -118,7 +127,12 @@ def run_scan_pipeline(
                 )
                 return scan
 
-        for check in registry.get_for_mode(check_mode):
+        checks_for_mode = registry.get_for_mode(check_mode)
+        total_checks = len(checks_for_mode)
+
+        for idx, check in enumerate(checks_for_mode):
+            if on_progress:
+                on_progress(f"Running {check.name}...", idx, total_checks)
             try:
                 result: CheckResult = check.run(context)
             except Exception as exc:  # isolate individual check failures
@@ -145,6 +159,8 @@ def run_scan_pipeline(
             else:
                 checks_skipped.append(summary)
             all_drafts.extend(result.findings)
+            if on_progress:
+                on_progress(f"Completed {check.name}", idx + 1, total_checks)
 
         score_items = [
             ScoreItem(check_id=d.check_id, severity=d.severity, confidence=d.confidence)

@@ -15,7 +15,15 @@ import {
   Shield,
 } from "lucide-react";
 import Link from "next/link";
-import { fetchHealth, submitGithubScan, submitLiveScan, uploadFolderScan, uploadZipScan } from "@/lib/api";
+import {
+  fetchHealth,
+  fetchScanProgress,
+  startGithubScanAsync,
+  submitLiveScan,
+  uploadFolderScan,
+  uploadZipScan,
+  type ScanProgressState,
+} from "@/lib/api";
 import type { HealthInfo } from "@/lib/types";
 
 type Tab = "upload" | "github" | "live";
@@ -122,6 +130,7 @@ export default function HomePage() {
   const [liveUrl, setLiveUrl] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [stageIdx, setStageIdx] = useState(0);
+  const [realProgress, setRealProgress] = useState<ScanProgressState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [health, setHealth] = useState<HealthInfo | null>(null);
 
@@ -152,6 +161,7 @@ export default function HomePage() {
       setLiveUrl("");
       setError(null);
       setSubmitting(false);
+      setRealProgress(null);
       if (zipInputRef.current) zipInputRef.current.value = "";
       if (folderInputRef.current) folderInputRef.current.value = "";
     }
@@ -252,11 +262,34 @@ export default function HomePage() {
     }
     setError(null);
     setSubmitting(true);
+    setRealProgress(null);
     try {
-      const report = await submitGithubScan(repoUrl.trim());
-      router.push(`/scans/${report.id}`);
+      const started = await startGithubScanAsync(repoUrl.trim());
+      setRealProgress({
+        scan_id: started.scan_id,
+        status: "running",
+        stage: "Cloning public GitHub repository...",
+        completed_steps: 0,
+        total_steps: started.total_steps,
+        percent: 0,
+        error_message: null,
+      });
+
+      while (true) {
+        await new Promise((r) => setTimeout(r, 1200));
+        const prog = await fetchScanProgress(started.scan_id);
+        setRealProgress(prog);
+        if (prog.status === "completed") {
+          router.push(`/scans/${started.scan_id}`);
+          return;
+        }
+        if (prog.status === "failed") {
+          throw new Error(prog.error_message || "GitHub scan failed.");
+        }
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "GitHub scan failed.");
+      setRealProgress(null);
     } finally {
       setSubmitting(false);
     }
@@ -495,12 +528,14 @@ export default function HomePage() {
                 <div
                   role="status"
                   aria-live="polite"
-                  className="space-y-2 rounded-lg border border-lime-400/30 bg-[#0A0E14] p-3"
+                  className="space-y-2 rounded-lg border border-lime-400/30 bg-[#0A0E14] p-3.5"
                 >
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-                    <div className="h-full w-2/5 rounded-full bg-lime-400 motion-safe:animate-scan-sweep" />
+                  <div className="flex items-center justify-between font-mono text-xs text-lime-200">
+                    <span>{SCAN_STAGES[stageIdx]}</span>
                   </div>
-                  <p className="font-mono text-xs text-lime-200">{SCAN_STAGES[stageIdx]}</p>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                    <div className="h-full w-1/3 rounded-full bg-lime-400 motion-safe:animate-scan-sweep" />
+                  </div>
                 </div>
               )}
             </form>
@@ -545,12 +580,33 @@ export default function HomePage() {
                 <div
                   role="status"
                   aria-live="polite"
-                  className="space-y-2 rounded-lg border border-lime-400/30 bg-[#0A0E14] p-3"
+                  className="space-y-2 rounded-lg border border-lime-400/30 bg-[#0A0E14] p-3.5"
                 >
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-                    <div className="h-full w-2/5 rounded-full bg-lime-400 motion-safe:animate-scan-sweep" />
+                  <div className="flex items-center justify-between font-mono text-xs">
+                    <span className="truncate text-lime-200">
+                      {realProgress ? realProgress.stage : "Starting scan..."}
+                    </span>
+                    <span className="ml-3 shrink-0 font-semibold tabular-nums text-lime-300">
+                      {realProgress ? `${realProgress.percent}%` : "0%"}
+                    </span>
                   </div>
-                  <p className="font-mono text-xs text-lime-200">{SCAN_STAGES[stageIdx]}</p>
+                  <div
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={realProgress?.percent ?? 0}
+                    className="h-2 w-full overflow-hidden rounded-full bg-slate-800"
+                  >
+                    <div
+                      className="h-full rounded-full bg-lime-400 motion-safe:transition-[width] motion-safe:duration-500"
+                      style={{ width: `${Math.max(2, realProgress?.percent ?? 0)}%` }}
+                    />
+                  </div>
+                  {realProgress && (
+                    <p className="font-mono text-[11px] text-slate-400 tabular-nums">
+                      Step {realProgress.completed_steps} of {realProgress.total_steps} completed (real check progress)
+                    </p>
+                  )}
                 </div>
               )}
             </form>

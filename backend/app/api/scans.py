@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -33,7 +34,9 @@ from app.core.session import (
 from app.db.database import get_db
 from urllib.parse import urlparse
 
+from app.core.progress import progress_store
 from app.core.ssrf import SSRFBlockedError, validate_and_resolve_host
+from app.db import database as db_mod
 from app.db.models import DomainVerification, Finding, Scan
 from app.models.schemas import (
     BulkDismissRequest,
@@ -602,6 +605,134 @@ def scan_github_repo(
         cleanup_path=temp_root,
     )
     return _to_detail(scan)
+
+
+@router.get("/{scan_id}/progress")
+def get_scan_progress(scan_id: str, request: Request, db: Session = Depends(get_db)):
+    """Return real step-by-step progress for a scan owned by this browser session."""
+    session_hash = get_existing_session_hash(request)
+    if not session_hash:
+        raise HTTPException(status_code=404, detail="Scan not found.")
+
+    live = progress_store.get(scan_id)
+    if live is not None:
+        if live.owner_session_hash != session_hash:
+            raise HTTPException(status_code=404, detail="Scan not found.")
+        return live.to_dict()
+
+    # Fallback to persisted DB scan state if server restarted or progress expired
+    scan = _get_owned_scan(db, scan_id, session_hash)
+    pct = 100 if scan.status == "completed" else 0
+    return {
+        "scan_id": scan.id,
+        "status": scan.status,
+        "stage": "Scan completed" if scan.status == "completed" else (scan.error_message or scan.status),
+        "completed_steps": 1 if scan.status == "completed" else 0,
+        "total_steps": 1,
+        "percent": pct,
+        "error_message": scan.error_message,
+    }
+
+
+def _run_github_scan_worker(
+    scan_id: str,
+    canonical_url: str,
+    target_label: str,
+    session_hash: str,
+    client_ip: str,
+    total_steps: int,
+) -> None:
+    db = db_mod.SessionLocal()
+    temp_root = None
+    try:
+        scan = db.query(Scan).filter(Scan.id == scan_id).first()
+        if not scan:
+            return
+        progress_store.update(scan_id, stage="Cloning public GitHub repository...", completed_steps=0, total_steps=total_steps)
+        temp_root = make_scan_temp_dir("vb_gh_")
+        repo_dir = safe_clone_github_repo(canonical_url, temp_root)
+        progress_store.update(scan_id, stage="Repository cloned. Starting static checks...", completed_steps=1, total_steps=total_steps)
+
+        def on_prog(stage: str, done: int, total: int) -> None:
+            # Step 1 is cloning; steps 2..N+1 are the checks
+            progress_store.update(scan_id, stage=stage, completed_steps=1 + done, total_steps=1 + total)
+
+        run_scan_pipeline(
+            db=db,
+            registry=registry,
+            mode="github",
+            target_label=target_label,
+            context=ScanContext(mode="github", target_path=repo_dir),
+            owner_session_hash=session_hash,
+            client_ip=client_ip,
+            cleanup_path=temp_root,
+            existing_scan=scan,
+            on_progress=on_prog,
+        )
+        progress_store.update(scan_id, stage="Scan complete", status="completed", completed_steps=total_steps, total_steps=total_steps)
+    except Exception as exc:
+        cleanup_dir(temp_root)
+        scan = db.query(Scan).filter(Scan.id == scan_id).first()
+        if scan:
+            scan.status = "failed"
+            scan.score = None
+            scan.error_message = str(exc)
+            scan.completed_at = datetime.now(timezone.utc)
+            db.commit()
+        progress_store.update(scan_id, stage="Scan failed", status="failed", error_message=str(exc))
+    finally:
+        db.close()
+
+
+@router.post(
+    "/github/start",
+    dependencies=[Depends(enforce_same_origin), Depends(enforce_rate_limit)],
+)
+def start_github_scan_async(
+    payload: GitHubScanRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    purge_expired_scans(db)
+    session_hash = ensure_session_hash(request, response)
+    client_ip = request.client.host if request.client else "unknown"
+    try:
+        canonical = validate_github_url(payload.repo_url)
+    except UnsafeArchiveError as exc:
+        log_audit(
+            db,
+            event_type="scan_github",
+            status="rejected",
+            target=payload.repo_url,
+            client_ip=client_ip,
+            details={"reason": str(exc)},
+        )
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    target_label = canonical.removesuffix(".git")
+    scan = Scan(
+        owner_session_hash=session_hash,
+        mode="github",
+        target_label=target_label,
+        status="running",
+        database_engine=db_mod.get_database_status()["engine"],
+    )
+    db.add(scan)
+    db.commit()
+    db.refresh(scan)
+
+    total_steps = 1 + len(registry.get_for_mode("code"))
+    progress_store.init(scan.id, session_hash, total_steps=total_steps, stage="Queued...")
+
+    worker = threading.Thread(
+        target=_run_github_scan_worker,
+        args=(scan.id, canonical, target_label, session_hash, client_ip, total_steps),
+        daemon=True,
+    )
+    worker.start()
+
+    return {"scan_id": scan.id, "status": "running", "total_steps": total_steps}
 
 
 @router.post(
