@@ -138,6 +138,11 @@ function FindingRow({
             </span>
           )}
           <span className="truncate font-mono text-xs text-slate-300">{finding.location}</span>
+          {finding.dismissed && finding.dismissal_reason && (
+            <span className="truncate text-[11px] text-slate-400">
+              — {finding.dismissal_reason}
+            </span>
+          )}
         </div>
         <span className="shrink-0 font-mono text-[11px] text-slate-500">{finding.tool_used}</span>
       </button>

@@ -26,6 +26,8 @@ __pycache__/
 node_modules/
 .next/
 out/
+test-results/
+playwright-report/
 
 # OS / editor
 .DS_Store
