@@ -134,3 +134,12 @@ export async function restoreFindingApi(scanId: string, findingId: string): Prom
   }
   return res.json();
 }
+
+export async function deleteMyHistoryApi(): Promise<{ deleted_scans: number }> {
+  const res = await fetch("/api/scans", { method: "DELETE" });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Failed to delete history." }));
+    throw new Error(err.detail || "Failed to delete history.");
+  }
+  return res.json();
+}

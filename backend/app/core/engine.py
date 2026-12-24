@@ -56,6 +56,7 @@ def run_scan_pipeline(
     mode: Literal["zip", "github", "live"],
     target_label: str,
     context: ScanContext,
+    owner_session_hash: str | None = None,
     client_ip: str | None = None,
     cleanup_path=None,
 ) -> Scan:
@@ -66,6 +67,7 @@ def run_scan_pipeline(
     """
     db_status = get_database_status()
     scan = Scan(
+        owner_session_hash=owner_session_hash,
         mode=mode,
         target_label=target_label,
         status="running",

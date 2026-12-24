@@ -21,6 +21,7 @@ class Scan(Base):
     __tablename__ = "scans"
 
     id = Column(String(36), primary_key=True, default=_uuid)
+    owner_session_hash = Column(String(64), nullable=True, index=True)
     mode = Column(String(16), nullable=False)  # zip | github | live
     target_label = Column(String(512), nullable=False)
     status = Column(String(20), nullable=False, default="queued")  # queued | running | completed | failed

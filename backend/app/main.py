@@ -2,37 +2,57 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api.scans import router as scans_router
 from app.config import settings
+from app.core.session import ALLOWED_ORIGINS, purge_expired_scans
 from app.core.tools import find_tool
-from app.db.database import get_database_status, init_db
+from app.db import database as db_mod
 from app.models.schemas import HealthOut
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    init_db()
+    db_mod.init_db()
+    db = db_mod.SessionLocal()
+    try:
+        purge_expired_scans(db)
+    finally:
+        db.close()
     yield
 
 
 app = FastAPI(
     title=settings.app_name,
-    version="0.1.0",
+    version="0.2.0",
     description=(
-        "Localhost-only single-user security scanner for vibe-coded apps. "
-        "Do NOT expose publicly until authentication and per-user ownership are added."
+        "Localhost-only security scanner for vibe-coded apps with private per-browser session history. "
+        "Do NOT expose publicly until full user authentication and deployment hardening are added."
     ),
     lifespan=lifespan,
 )
 
+
+@app.middleware("http")
+async def csrf_same_origin_middleware(request: Request, call_next):
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        fetch_site = (request.headers.get("sec-fetch-site") or "").lower()
+        if fetch_site == "cross-site":
+            return JSONResponse(status_code=403, content={"detail": "Cross-site request blocked."})
+        origin = (request.headers.get("origin") or "").rstrip("/")
+        if origin and origin not in ALLOWED_ORIGINS:
+            return JSONResponse(status_code=403, content={"detail": "Cross-origin request blocked."})
+    return await call_next(request)
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
-    allow_credentials=False,
-    allow_methods=["GET", "POST"],
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Content-Type"],
 )
 
@@ -45,7 +65,7 @@ def health():
         status="ok",
         app=settings.app_name,
         bind_host=settings.bind_host,
-        database=get_database_status(),
+        database=db_mod.get_database_status(),
         tools={
             "gitleaks": find_tool("gitleaks") is not None,
             "osv-scanner": find_tool("osv-scanner") is not None,

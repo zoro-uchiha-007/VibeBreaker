@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
@@ -21,6 +21,12 @@ from app.core.safe_archive import (
     validate_github_url,
 )
 from app.core.scoring import ScoreItem, calculate_score
+from app.core.session import (
+    enforce_same_origin,
+    ensure_session_hash,
+    get_existing_session_hash,
+    purge_expired_scans,
+)
 from app.db.database import get_db
 from app.db.models import Finding, Scan
 from app.models.schemas import (
@@ -58,6 +64,23 @@ def _compute_adjusted_score(scan: Scan) -> tuple[int | None, dict | None, int]:
     ]
     adj_score, adj_breakdown = calculate_score(active_items, coverage=_coverage_from_scan(scan))
     return adj_score, adj_breakdown, dismissed_count
+
+
+def _get_owned_scan(db: Session, scan_id: str, session_hash: str | None) -> Scan:
+    """
+    Fetch a scan owned by the caller's session.
+    Returns 404 for missing, unowned, or another session's scan (never leaks existence).
+    """
+    if not session_hash:
+        raise HTTPException(status_code=404, detail="Scan not found.")
+    scan = (
+        db.query(Scan)
+        .filter(Scan.id == scan_id, Scan.owner_session_hash == session_hash)
+        .first()
+    )
+    if not scan:
+        raise HTTPException(status_code=404, detail="Scan not found.")
+    return scan
 
 
 def _to_finding_out(f: Finding) -> FindingOut:
@@ -119,33 +142,91 @@ def _to_detail(scan: Scan) -> ScanDetailOut:
         coverage=_coverage_from_scan(scan),
         summary_counts=scan.summary_counts,
         database_engine=scan.database_engine,
+        error_message=scan.error_message,
         created_at=scan.created_at,
         completed_at=scan.completed_at,
         score_breakdown=scan.score_breakdown,
         adjusted_score_breakdown=adj_breakdown,
         checks_ran=scan.checks_ran,
         checks_skipped=scan.checks_skipped,
-        error_message=scan.error_message,
         findings=[_to_finding_out(f) for f in scan.findings],
     )
 
 
 @router.get("", response_model=list[ScanSummaryOut])
-def list_scans(limit: int = 50, db: Session = Depends(get_db)):
+def list_scans(
+    request: Request,
+    response: Response,
+    limit: int = 50,
+    db: Session = Depends(get_db),
+):
+    purge_expired_scans(db)
+    session_hash = ensure_session_hash(request, response)
     safe_limit = max(1, min(limit, 200))
-    scans = db.query(Scan).order_by(desc(Scan.created_at)).limit(safe_limit).all()
+    # Only return scans owned by this session; unowned legacy scans stay hidden
+    scans = (
+        db.query(Scan)
+        .filter(Scan.owner_session_hash == session_hash)
+        .order_by(desc(Scan.created_at))
+        .limit(safe_limit)
+        .all()
+    )
     return [_to_summary(s) for s in scans]
 
 
+@router.delete("", dependencies=[Depends(enforce_same_origin)])
+def delete_my_history(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    session_hash = get_existing_session_hash(request)
+    if not session_hash:
+        return {"deleted_scans": 0}
+    scans = db.query(Scan).filter(Scan.owner_session_hash == session_hash).all()
+    deleted = len(scans)
+    for scan in scans:
+        db.delete(scan)
+    db.commit()
+    log_audit(
+        db,
+        event_type="history_deleted",
+        status="completed",
+        client_ip=request.client.host if request.client else "unknown",
+        details={"deleted_scans": deleted},
+    )
+    return {"deleted_scans": deleted}
+
+
 @router.get("/{scan_id}", response_model=ScanDetailOut)
-def get_scan(scan_id: str, db: Session = Depends(get_db)):
-    scan = db.query(Scan).filter(Scan.id == scan_id).first()
-    if not scan:
-        raise HTTPException(status_code=404, detail="Scan not found.")
+def get_scan(scan_id: str, request: Request, db: Session = Depends(get_db)):
+    purge_expired_scans(db)
+    session_hash = get_existing_session_hash(request)
+    scan = _get_owned_scan(db, scan_id, session_hash)
     return _to_detail(scan)
 
 
-@router.post("/{scan_id}/findings/{finding_id}/dismiss", response_model=ScanDetailOut)
+@router.delete("/{scan_id}", dependencies=[Depends(enforce_same_origin)])
+def delete_scan(scan_id: str, request: Request, db: Session = Depends(get_db)):
+    session_hash = get_existing_session_hash(request)
+    scan = _get_owned_scan(db, scan_id, session_hash)
+    db.delete(scan)
+    db.commit()
+    log_audit(
+        db,
+        event_type="scan_deleted",
+        status="completed",
+        scan_id=scan_id,
+        client_ip=request.client.host if request.client else "unknown",
+    )
+    return {"deleted": True, "id": scan_id}
+
+
+@router.post(
+    "/{scan_id}/findings/{finding_id}/dismiss",
+    response_model=ScanDetailOut,
+    dependencies=[Depends(enforce_same_origin)],
+)
 def dismiss_finding(
     scan_id: str,
     finding_id: str,
@@ -153,9 +234,8 @@ def dismiss_finding(
     request: Request,
     db: Session = Depends(get_db),
 ):
-    scan = db.query(Scan).filter(Scan.id == scan_id).first()
-    if not scan:
-        raise HTTPException(status_code=404, detail="Scan not found.")
+    session_hash = get_existing_session_hash(request)
+    scan = _get_owned_scan(db, scan_id, session_hash)
     finding = db.query(Finding).filter(Finding.id == finding_id, Finding.scan_id == scan_id).first()
     if not finding:
         raise HTTPException(status_code=404, detail="Finding not found.")
@@ -178,16 +258,19 @@ def dismiss_finding(
     return _to_detail(scan)
 
 
-@router.post("/{scan_id}/findings/{finding_id}/restore", response_model=ScanDetailOut)
+@router.post(
+    "/{scan_id}/findings/{finding_id}/restore",
+    response_model=ScanDetailOut,
+    dependencies=[Depends(enforce_same_origin)],
+)
 def restore_finding(
     scan_id: str,
     finding_id: str,
     request: Request,
     db: Session = Depends(get_db),
 ):
-    scan = db.query(Scan).filter(Scan.id == scan_id).first()
-    if not scan:
-        raise HTTPException(status_code=404, detail="Scan not found.")
+    session_hash = get_existing_session_hash(request)
+    scan = _get_owned_scan(db, scan_id, session_hash)
     finding = db.query(Finding).filter(Finding.id == finding_id, Finding.scan_id == scan_id).first()
     if not finding:
         raise HTTPException(status_code=404, detail="Finding not found.")
@@ -210,12 +293,19 @@ def restore_finding(
     return _to_detail(scan)
 
 
-@router.post("/code", response_model=ScanDetailOut, dependencies=[Depends(enforce_rate_limit)])
+@router.post(
+    "/code",
+    response_model=ScanDetailOut,
+    dependencies=[Depends(enforce_same_origin), Depends(enforce_rate_limit)],
+)
 async def scan_code_zip(
     request: Request,
+    response: Response,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
 ):
+    purge_expired_scans(db)
+    session_hash = ensure_session_hash(request, response)
     filename = file.filename or "upload.zip"
     if not filename.lower().endswith(".zip"):
         raise HTTPException(status_code=400, detail="Please upload a .zip archive.")
@@ -263,18 +353,26 @@ async def scan_code_zip(
         mode="zip",
         target_label=Path(filename).name,
         context=ScanContext(mode="zip", target_path=extract_dir),
+        owner_session_hash=session_hash,
         client_ip=client_ip,
         cleanup_path=temp_root,
     )
     return _to_detail(scan)
 
 
-@router.post("/github", response_model=ScanDetailOut, dependencies=[Depends(enforce_rate_limit)])
+@router.post(
+    "/github",
+    response_model=ScanDetailOut,
+    dependencies=[Depends(enforce_same_origin), Depends(enforce_rate_limit)],
+)
 def scan_github_repo(
     payload: GitHubScanRequest,
     request: Request,
+    response: Response,
     db: Session = Depends(get_db),
 ):
+    purge_expired_scans(db)
+    session_hash = ensure_session_hash(request, response)
     client_ip = request.client.host if request.client else "unknown"
     try:
         canonical = validate_github_url(payload.repo_url)
@@ -313,6 +411,7 @@ def scan_github_repo(
         mode="github",
         target_label=canonical.removesuffix(".git"),
         context=ScanContext(mode="github", target_path=repo_dir),
+        owner_session_hash=session_hash,
         client_ip=client_ip,
         cleanup_path=temp_root,
     )

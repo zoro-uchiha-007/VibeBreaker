@@ -35,8 +35,17 @@ def get_database_status() -> dict:
 
 
 def init_db() -> None:
+    from sqlalchemy import inspect, text
     from app.db import models  # noqa: F401
     Base.metadata.create_all(bind=engine)
+    # Lightweight SQLite schema evolution for existing dev DBs
+    insp = inspect(engine)
+    if insp.has_table("scans"):
+        cols = {c["name"] for c in insp.get_columns("scans")}
+        if "owner_session_hash" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE scans ADD COLUMN owner_session_hash VARCHAR(64)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_scans_owner_session_hash ON scans (owner_session_hash)"))
 
 
 def get_db() -> Generator[Session, None, None]:

@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, FileArchive, Github, Globe, Loader2 } from "lucide-react";
+import { ArrowRight, FileArchive, Github, Globe, Loader2, Trash2 } from "lucide-react";
 import { CoverageBadges } from "@/components/CoverageBadges";
-import { fetchScans, scoreTone } from "@/lib/api";
+import { deleteMyHistoryApi, fetchScans, scoreTone } from "@/lib/api";
 import type { ScanSummary } from "@/lib/types";
 
 const MODE_ICON = {
@@ -17,6 +17,22 @@ export default function ScansHistoryPage() {
   const [scans, setScans] = useState<ScanSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  async function handleDeleteHistory() {
+    if (!window.confirm("Delete all scans in your private browser history? This cannot be undone.")) {
+      return;
+    }
+    setDeleting(true);
+    try {
+      await deleteMyHistoryApi();
+      setScans([]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete history.");
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   useEffect(() => {
     fetchScans()
@@ -31,15 +47,28 @@ export default function ScansHistoryPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-100">Scan History</h1>
           <p className="mt-1 text-sm text-slate-400">
-            Coverage status is always shown next to every score. Partial or incomplete scans are never styled as all clear.
+            Private to this browser · Scans are automatically deleted after 7 days. Coverage status is always shown next to every score.
           </p>
         </div>
-        <Link
-          href="/"
-          className="rounded-md bg-sky-500 px-3 py-1.5 text-sm font-medium text-slate-950 transition hover:bg-sky-400"
-        >
-          New Scan
-        </Link>
+        <div className="flex items-center gap-2">
+          {scans.length > 0 && (
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={handleDeleteHistory}
+              className="inline-flex items-center gap-1.5 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-sm font-medium text-red-300 transition hover:bg-red-500/20 disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Delete my history
+            </button>
+          )}
+          <Link
+            href="/"
+            className="rounded-md bg-sky-500 px-3 py-1.5 text-sm font-medium text-slate-950 transition hover:bg-sky-400"
+          >
+            New Scan
+          </Link>
+        </div>
       </div>
 
       {loading && (
