@@ -4,12 +4,27 @@ import re
 
 
 def mask_secret(value: str) -> str:
-    """Mask a secret value so only a short prefix/suffix hint remains."""
+    """
+    Mask a secret value so only a short prefix/suffix hint remains.
+    Avoids double-masking values already redacted by external scanners (e.g. Gitleaks `--redact`).
+    """
     if not value:
         return "****"
     cleaned = value.strip()
+    if cleaned.upper() == "REDACTED" or cleaned == "****":
+        return "****"
+
+    # Already redacted by Gitleaks `--redact=85` (e.g. "MIIB...", "10a7...", "REDACTED")
+    if "..." in cleaned or "REDACTED" in cleaned.upper():
+        head = cleaned.split("...", 1)[0].replace("REDACTED", "").strip()
+        if not head:
+            return "****"
+        prefix = head[:4] if len(head) >= 4 else head
+        return f"{prefix}****..."
+
     if len(cleaned) <= 8:
         return "****"
+
     # Preserve recognizable short prefix like sk-, ghp_, AKIA if present
     prefix_len = 4
     for sep in ("_", "-"):
@@ -42,4 +57,8 @@ def mask_text_secrets(text: str, known_secrets: list[str] | None = None) -> str:
     ]
     for pattern in patterns:
         masked = re.sub(pattern, lambda m: mask_secret(m.group(1)), masked)
+
+    # Collapse accidental duplicated ellipsis/redaction artifacts
+    masked = re.sub(r"(\.\.\.){2,}", "...", masked)
+    masked = re.sub(r"\*{4,}\.\.\.([A-Za-z0-9])?\.\.\.", "****...", masked)
     return masked

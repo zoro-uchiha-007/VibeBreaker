@@ -40,6 +40,31 @@ def _severity_for_gitleaks(rule_id: str) -> str:
     return "high"
 
 
+PUBLIC_KEY_HINT_RE = re.compile(
+    r"(?i)(BEGIN\s+(?:RSA\s+)?PUBLIC\s+KEY|ssh-(?:rsa|ed25519|ecdsa)|MIIB[A-Za-z0-9+/]|public[_-]?key)"
+)
+HASHED_VALUE_HINT_RE = re.compile(
+    r"(?i)(hashed[_-]?token|hashed[_-]?key|hashed[_-]?secret|password[_-]?hash|digest|checksum|sha-?256|sha-?512|md5|fingerprint)"
+)
+
+
+def _confidence_for_gitleaks(rule_id: str, match_val: str, secret_val: str) -> tuple[str, bool, str | None]:
+    """
+    Returns (confidence, unverified, likely_non_secret_reason).
+    - `generic-api-key` findings are always marked unverified (`medium` confidence by default).
+    - Recognized public keys and hashed values are lowered to `low` confidence.
+    - Never excludes .log or .txt files.
+    """
+    combined = f"{match_val} {secret_val}"
+    if rule_id.lower() == "generic-api-key":
+        if PUBLIC_KEY_HINT_RE.search(combined):
+            return "low", True, "Looks like a public key rather than a private secret."
+        if HASHED_VALUE_HINT_RE.search(combined):
+            return "low", True, "Looks like a hashed or digest value rather than a plaintext secret."
+        return "medium", True, None
+    return "high", False, None
+
+
 class SecretsCheck(CheckBase):
     id = "secrets"
     name = "Secrets & API Keys"
@@ -101,18 +126,29 @@ class SecretsCheck(CheckBase):
                             secret_val = str(item.get("Secret") or "")
                             match_val = str(item.get("Match") or "")
                             masked_secret = mask_secret(secret_val) if secret_val else "****"
-                            snippet = mask_text_secrets(match_val, [secret_val] if secret_val else None)
+                            snippet = mask_text_secrets(match_val, [secret_val] if secret_val else None).strip()
                             if not snippet:
                                 snippet = f"{rule_id}: {masked_secret}"
 
                             severity = _severity_for_gitleaks(rule_id)
+                            confidence, unverified, non_secret_reason = _confidence_for_gitleaks(
+                                rule_id, match_val, secret_val
+                            )
                             title = f"Exposed secret ({desc})"
+                            if unverified:
+                                title = f"Unverified potential secret ({desc})"
                             location = f"{rel_file}:{line_num}"
                             explanation = (
                                 "A hardcoded credential or API key was found in your source code. "
                                 "Anyone who views the repository or built frontend bundle can extract and abuse this key, "
                                 "potentially racking up charges or accessing private data."
                             )
+                            if non_secret_reason:
+                                explanation += f" Note: {non_secret_reason}"
+                            elif unverified:
+                                explanation += (
+                                    " Note: This came from a generic pattern match and has not been verified as an active credential."
+                                )
                             suggested_fix = (
                                 "1. Immediately revoke and rotate this key in the provider's dashboard.\n"
                                 "2. Move the replacement key into a server-only environment variable (e.g., `.env.local`, never committed to git).\n"
@@ -127,12 +163,19 @@ class SecretsCheck(CheckBase):
                                 code_snippet=snippet,
                                 known_secrets=[secret_val] if secret_val else None,
                             )
+                            meta = {
+                                "rule_id": rule_id,
+                                "masked_hint": masked_secret,
+                                "unverified": unverified,
+                            }
+                            if non_secret_reason:
+                                meta["likely_non_secret_reason"] = non_secret_reason
                             findings.append(
                                 FindingDraft(
                                     check_id=self.id,
                                     title=title,
                                     severity=severity,  # type: ignore[arg-type]
-                                    confidence="high",
+                                    confidence=confidence,  # type: ignore[arg-type]
                                     tool_used="gitleaks",
                                     location=location,
                                     code_snippet=snippet,
@@ -140,7 +183,7 @@ class SecretsCheck(CheckBase):
                                     suggested_fix=suggested_fix,
                                     ai_prompt=ai_prompt,
                                     fingerprint=_fingerprint(self.id, "gitleaks", rule_id, location),
-                                    metadata={"rule_id": rule_id, "masked_hint": masked_secret},
+                                    metadata=meta,
                                 )
                             )
                 if proc.returncode not in (0, 1):

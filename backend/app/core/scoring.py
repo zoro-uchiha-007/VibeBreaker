@@ -39,7 +39,11 @@ class ScoreItem:
     confidence: str
 
 
-def calculate_score(findings: Iterable[ScoreItem]) -> tuple[int, dict]:
+def calculate_score(
+    findings: Iterable[ScoreItem],
+    *,
+    coverage: dict | None = None,
+) -> tuple[int, dict]:
     """
     Calculate a transparent 0-100 security score with per-category caps
     and a critical-finding overall ceiling.
@@ -93,6 +97,19 @@ def calculate_score(findings: Iterable[ScoreItem]) -> tuple[int, dict]:
     final_score = min(pre_ceiling_score, CRITICAL_SCORE_CAP) if has_critical else pre_ceiling_score
     final_score = max(0, min(100, final_score))
 
+    cov = coverage or {"ran": [], "partial": [], "not_checked": [], "not_run": [], "error": []}
+    has_incomplete = bool(
+        cov.get("partial") or cov.get("not_checked") or cov.get("not_run") or cov.get("error")
+    )
+    if has_incomplete:
+        score_label = "Incomplete coverage — review partial and not-run checks next to the score"
+    elif final_score == 100:
+        score_label = "No issues detected by the checks that ran"
+    elif has_critical:
+        score_label = "Critical findings present (score capped at 59)"
+    else:
+        score_label = "Issues detected by automated checks"
+
     breakdown = {
         "base_score": base_score,
         "deduction_matrix": DEDUCTION_MATRIX,
@@ -104,6 +121,8 @@ def calculate_score(findings: Iterable[ScoreItem]) -> tuple[int, dict]:
         "critical_score_cap": CRITICAL_SCORE_CAP,
         "critical_cap_applied": critical_cap_applied,
         "final_score": final_score,
+        "score_label": score_label,
+        "coverage": cov,
         "severity_counts": severity_counts,
         "disclaimer": (
             "No app should ever be considered 100% secure based on automated checks alone. "

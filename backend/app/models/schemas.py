@@ -27,6 +27,7 @@ class ScanSummaryOut(BaseModel):
     mode: str
     target_label: str
     status: str
+    files_scanned: int | None = None
     score: int | None = None
     summary_counts: dict[str, int] | None = None
     database_engine: str | None = None

@@ -169,6 +169,36 @@ def test_zip_bomb_is_blocked(tmp_path: Path, monkeypatch):
         safe_extract_zip(zpath, dest)
 
 
+def test_registry_cap_over_40_packages_marks_check_partial(tmp_path: Path, monkeypatch):
+    deps = {f"fake-pkg-{i}": "1.0.0" for i in range(43)}
+    (tmp_path / "package.json").write_text(
+        json.dumps({"name": "big-app", "dependencies": deps}),
+        encoding="utf-8",
+    )
+
+    class OkResp:
+        status_code = 200
+
+    class OkClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url: str):
+            return OkResp()
+
+    monkeypatch.setattr(dep_mod.httpx, "Client", OkClient)
+    # Keep OSV-Scanner mocked ok? Just check note explicitly for cap message
+    result = DependenciesCheck(check_registries=True).run(ScanContext(mode="zip", target_path=tmp_path))
+    assert result.status == "partial"
+    assert "3 additional package(s) were not checked" in result.note
+
+
 def test_no_raw_secret_in_db_api_logs_or_ai_prompts(caplog, capsys):
     raw_secrets = [
         "ghp_VibeBreakDemo9k2M7pQ4xR8tW3zN6bC5vL1aF",

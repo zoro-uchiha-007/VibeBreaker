@@ -184,8 +184,9 @@ class DependenciesCheck(CheckBase):
                     tools_used.append("osv-scanner")
                     notes.append("OSV-Scanner CVE check completed.")
                 elif proc.returncode == 128:
+                    is_partial = True
                     tools_used.append("osv-scanner")
-                    notes.append("OSV-Scanner found no supported lockfiles with pinned versions.")
+                    notes.append("OSV-Scanner could not check versions (no supported lockfiles with pinned versions found).")
                 else:
                     is_partial = True
                     notes.append(f"OSV-Scanner exited with code {proc.returncode}.")
@@ -203,7 +204,7 @@ class DependenciesCheck(CheckBase):
 
         # 3. Read-only registry existence checks (npm / PyPI) — never installs anything
         if self.check_registries and declared_pkgs:
-            reg_findings, reg_unreachable, reg_checked = self._check_registry_existence(declared_pkgs)
+            reg_findings, reg_unreachable, reg_checked, reg_skipped = self._check_registry_existence(declared_pkgs)
             findings.extend(reg_findings)
             if reg_checked:
                 tools_used.append("registry-check")
@@ -212,7 +213,13 @@ class DependenciesCheck(CheckBase):
                 notes.append(
                     f"Registry check incomplete: {reg_unreachable} package lookup(s) failed due to network error or timeout."
                 )
-            elif reg_checked:
+            if reg_skipped:
+                is_partial = True
+                notes.append(
+                    f"Registry check capped at {MAX_REGISTRY_CHECKS_PER_SCAN} unique packages: "
+                    f"{reg_skipped} additional package(s) were not checked against npm/PyPI."
+                )
+            if reg_checked and not reg_unreachable and not reg_skipped:
                 notes.append(f"Checked {reg_checked} package(s) against npm/PyPI registries (read-only).")
 
         status = "partial" if is_partial else "ran"
@@ -510,25 +517,30 @@ class DependenciesCheck(CheckBase):
     def _check_registry_existence(
         self,
         declared_pkgs: list[tuple[str, str, str]],
-    ) -> tuple[list[FindingDraft], int, int]:
+    ) -> tuple[list[FindingDraft], int, int, int]:
         """
         Read-only existence check against npm and PyPI JSON APIs.
         Never installs or executes anything.
         Missing packages receive LOW confidence because they may be private packages.
+        Returns (findings, unreachable_count, checked_count, skipped_over_limit_count).
         """
         findings: list[FindingDraft] = []
+        unique_pkgs: list[tuple[str, str, str]] = []
         seen: set[tuple[str, str]] = set()
+        for ecosystem, pkg, location in declared_pkgs:
+            key = (ecosystem, pkg.lower())
+            if key in seen:
+                continue
+            seen.add(key)
+            unique_pkgs.append((ecosystem, pkg, location))
+
+        to_check = unique_pkgs[:MAX_REGISTRY_CHECKS_PER_SCAN]
+        skipped_over_limit = max(0, len(unique_pkgs) - len(to_check))
         unreachable = 0
         checked = 0
 
         with httpx.Client(timeout=REGISTRY_TIMEOUT_SECONDS, follow_redirects=False) as client:
-            for ecosystem, pkg, location in declared_pkgs:
-                key = (ecosystem, pkg.lower())
-                if key in seen:
-                    continue
-                if checked >= MAX_REGISTRY_CHECKS_PER_SCAN:
-                    break
-                seen.add(key)
+            for ecosystem, pkg, location in to_check:
                 checked += 1
 
                 if ecosystem == "npm":
@@ -580,4 +592,4 @@ class DependenciesCheck(CheckBase):
                 elif resp.status_code >= 500:
                     unreachable += 1
 
-        return findings, unreachable, checked
+        return findings, unreachable, checked, skipped_over_limit

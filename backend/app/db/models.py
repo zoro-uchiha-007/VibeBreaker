@@ -24,6 +24,7 @@ class Scan(Base):
     mode = Column(String(16), nullable=False)  # zip | github | live
     target_label = Column(String(512), nullable=False)
     status = Column(String(20), nullable=False, default="queued")  # queued | running | completed | failed
+    files_scanned = Column(Integer, nullable=True)
     score = Column(Integer, nullable=True)
     score_breakdown = Column(JSON, nullable=True)
     checks_ran = Column(JSON, nullable=True)
