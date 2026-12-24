@@ -85,3 +85,52 @@ rules:
       - pattern-either:
           - pattern: 'eval($X)'
           - pattern: 'new Function(...)'
+
+  - id: vb-java-kotlin-sql-concat
+    languages: [java, kotlin]
+    severity: ERROR
+    message: >-
+      A SQL query appears to be built with string concatenation inside `rawQuery`,
+      `execSQL`, or `executeQuery`. Attackers can inject SQL if user input reaches the query.
+    metadata:
+      vb_title: Potential SQL injection (Java/Kotlin)
+      vb_severity: critical
+      vb_confidence: high
+      vb_fix: >-
+        Use parameterized queries (`?` placeholders with a selectionArgs array or
+        `PreparedStatement`) instead of concatenating variables into SQL strings.
+    patterns:
+      - pattern-regex: "(?i)(?:rawQuery|execSQL|executeQuery)\\s*\\(\\s*\"[^\"]*(?:SELECT|INSERT|UPDATE|DELETE)[^\"]*\"\\s*\\+"
+
+  - id: vb-java-kotlin-webview-js
+    languages: [java, kotlin]
+    severity: WARNING
+    message: >-
+      Android `WebView` enables JavaScript (`setJavaScriptEnabled(true)`). Combined with
+      untrusted URLs or `addJavascriptInterface`, this increases XSS and bridge-abuse risk.
+    metadata:
+      vb_title: Android WebView JavaScript enabled
+      vb_severity: medium
+      vb_confidence: medium
+      vb_heuristic: true
+      vb_fix: >-
+        Disable JavaScript if not required. If required, restrict loaded origins strictly,
+        disallow file access, and avoid exposing privileged `@JavascriptInterface` methods.
+    patterns:
+      - pattern-regex: "(?i)(?:setJavaScriptEnabled\\s*\\(\\s*true\\s*\\)|javaScriptEnabled\\s*=\\s*true)"
+
+  - id: vb-go-sql-sprintf
+    languages: [go]
+    severity: ERROR
+    message: >-
+      A SQL query is built using `fmt.Sprintf` directly inside a database query call.
+      This exposes your database to SQL injection if user input reaches the query.
+    metadata:
+      vb_title: Potential SQL injection in Go (fmt.Sprintf)
+      vb_severity: critical
+      vb_confidence: high
+      vb_fix: >-
+        Use parameterized queries (`db.Query("SELECT ... WHERE id = $1", id)`) instead
+        of formatting variables into SQL strings with `fmt.Sprintf`.
+    patterns:
+      - pattern-regex: "(?i)\\.(?:Query|QueryRow|Exec)\\s*\\(\\s*fmt\\.Sprintf\\s*\\(\\s*\"[^\"]*(?:SELECT|INSERT|UPDATE|DELETE)"

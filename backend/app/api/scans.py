@@ -35,11 +35,13 @@ from urllib.parse import urlparse
 from app.core.ssrf import SSRFBlockedError, validate_and_resolve_host
 from app.db.models import DomainVerification, Finding, Scan
 from app.models.schemas import (
+    BulkDismissRequest,
     DismissFindingRequest,
     FindingOut,
     GitHubScanRequest,
     LiveScanRequest,
     ScanDetailOut,
+    ScanDiffOut,
     ScanSummaryOut,
 )
 
@@ -226,6 +228,86 @@ def delete_scan(scan_id: str, request: Request, db: Session = Depends(get_db)):
         client_ip=request.client.host if request.client else "unknown",
     )
     return {"deleted": True, "id": scan_id}
+
+
+@router.get("/{scan_id}/compare", response_model=ScanDiffOut)
+def compare_scans(
+    scan_id: str,
+    previous_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Compare two scans owned by the caller's session and return Fixed / New / Remaining findings."""
+    session_hash = get_existing_session_hash(request)
+    current = _get_owned_scan(db, scan_id, session_hash)
+    previous = _get_owned_scan(db, previous_id, session_hash)
+
+    cur_by_fp = {f.fingerprint: f for f in current.findings if not f.dismissed}
+    prev_by_fp = {f.fingerprint: f for f in previous.findings if not f.dismissed}
+
+    fixed = [_to_finding_out(f) for fp, f in prev_by_fp.items() if fp not in cur_by_fp]
+    new = [_to_finding_out(f) for fp, f in cur_by_fp.items() if fp not in prev_by_fp]
+    remaining = [_to_finding_out(f) for fp, f in cur_by_fp.items() if fp in prev_by_fp]
+
+    score_delta = (
+        current.score - previous.score
+        if current.score is not None and previous.score is not None
+        else None
+    )
+    return ScanDiffOut(
+        current_scan_id=current.id,
+        previous_scan_id=previous.id,
+        current_target=current.target_label,
+        previous_target=previous.target_label,
+        current_score=current.score,
+        previous_score=previous.score,
+        score_delta=score_delta,
+        fixed_count=len(fixed),
+        new_count=len(new),
+        remaining_count=len(remaining),
+        fixed=fixed,
+        new=new,
+        remaining=remaining,
+    )
+
+
+@router.post(
+    "/{scan_id}/findings/dismiss-bulk",
+    response_model=ScanDetailOut,
+    dependencies=[Depends(enforce_same_origin)],
+)
+def dismiss_findings_bulk(
+    scan_id: str,
+    payload: BulkDismissRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    session_hash = get_existing_session_hash(request)
+    scan = _get_owned_scan(db, scan_id, session_hash)
+    now = datetime.now(timezone.utc)
+    clean_reason = payload.reason.strip()
+
+    rows = (
+        db.query(Finding)
+        .filter(Finding.scan_id == scan_id, Finding.id.in_(payload.finding_ids))
+        .all()
+    )
+    for finding in rows:
+        finding.dismissed = True
+        finding.dismissal_reason = clean_reason
+        finding.dismissed_at = now
+    db.commit()
+    db.refresh(scan)
+
+    log_audit(
+        db,
+        event_type="findings_dismissed_bulk",
+        status="completed",
+        scan_id=scan.id,
+        client_ip=request.client.host if request.client else "unknown",
+        details={"count": len(rows), "reason": clean_reason},
+    )
+    return _to_detail(scan)
 
 
 @router.post(

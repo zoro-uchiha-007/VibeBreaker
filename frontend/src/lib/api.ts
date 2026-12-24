@@ -3,6 +3,7 @@ import type {
   DomainVerification,
   HealthInfo,
   ScanDetail,
+  ScanDiff,
   ScanSummary,
   VerifyCheckResult,
 } from "./types";
@@ -144,6 +145,38 @@ export async function dismissFindingApi(
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: "Failed to dismiss finding." }));
     throw new Error(err.detail || "Failed to dismiss finding.");
+  }
+  return res.json();
+}
+
+export async function dismissFindingsBulkApi(
+  scanId: string,
+  findingIds: string[],
+  reason: string
+): Promise<ScanDetail> {
+  const res = await fetch(
+    `/api/scans/${encodeURIComponent(scanId)}/findings/dismiss-bulk`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ finding_ids: findingIds, reason }),
+    }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Failed to dismiss group." }));
+    throw new Error(err.detail || "Failed to dismiss group.");
+  }
+  return res.json();
+}
+
+export async function compareScansApi(currentId: string, previousId: string): Promise<ScanDiff> {
+  const res = await fetch(
+    `/api/scans/${encodeURIComponent(currentId)}/compare?previous_id=${encodeURIComponent(previousId)}`,
+    { cache: "no-store" }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Failed to compare scans." }));
+    throw new Error(err.detail || "Failed to compare scans.");
   }
   return res.json();
 }

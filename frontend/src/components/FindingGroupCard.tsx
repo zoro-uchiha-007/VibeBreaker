@@ -41,6 +41,7 @@ interface Props {
   group: FindingGroup;
   forceExpanded?: boolean | null;
   onDismiss: (findingId: string, reason: string) => Promise<void>;
+  onDismissBulk: (findingIds: string[], reason: string) => Promise<void>;
   onRestore: (findingId: string) => Promise<void>;
 }
 
@@ -262,12 +263,29 @@ function FindingRow({
   );
 }
 
-export function FindingGroupCard({ group, forceExpanded, onDismiss, onRestore }: Props) {
+export function FindingGroupCard({ group, forceExpanded, onDismiss, onDismissBulk, onRestore }: Props) {
   const isMulti = group.items.length > 1;
   const [expanded, setExpanded] = useState(!isMulti);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkReason, setBulkReason] = useState("");
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const isOpen = forceExpanded === null || forceExpanded === undefined ? expanded : forceExpanded;
   const fixPreview = group.items[0]?.suggested_fix.replace(/\s+/g, " ").trim() ?? "";
+  const activeIds = group.items.filter((i) => !i.dismissed).map((i) => i.id);
+
+  async function handleBulkSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (bulkReason.trim().length < 3 || activeIds.length === 0) return;
+    setBulkBusy(true);
+    try {
+      await onDismissBulk(activeIds, bulkReason.trim());
+      setBulkOpen(false);
+      setBulkReason("");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   if (!isMulti) {
     return (
@@ -320,6 +338,43 @@ export function FindingGroupCard({ group, forceExpanded, onDismiss, onRestore }:
 
       {isOpen && (
         <div className="space-y-2 border-t border-borderSubtle bg-[#07090D] p-3">
+          {activeIds.length > 1 && (
+            <div className="flex flex-col gap-2 pb-1">
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setBulkOpen((v) => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-panel px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:border-amber-400/50 hover:text-amber-200"
+                >
+                  <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                  Dismiss all {activeIds.length} in group
+                </button>
+              </div>
+              {bulkOpen && (
+                <form
+                  onSubmit={handleBulkSubmit}
+                  className="flex flex-col gap-2 rounded-md border border-slate-700 bg-panel p-2.5 sm:flex-row"
+                >
+                  <input
+                    type="text"
+                    required
+                    minLength={3}
+                    value={bulkReason}
+                    onChange={(e) => setBulkReason(e.target.value)}
+                    placeholder="Reason for dismissing all findings in this group"
+                    className="flex-1 rounded border border-slate-700 bg-[#05070A] px-3 py-1.5 text-xs text-slate-100 placeholder-slate-400 focus:border-lime-400"
+                  />
+                  <button
+                    type="submit"
+                    disabled={bulkBusy || bulkReason.trim().length < 3}
+                    className="rounded border border-amber-400/50 bg-amber-400/15 px-3 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-400/25 disabled:opacity-50"
+                  >
+                    Dismiss {activeIds.length}
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
           {group.items.map((item) => (
             <FindingRow key={item.id} finding={item} onDismiss={onDismiss} onRestore={onRestore} />
           ))}

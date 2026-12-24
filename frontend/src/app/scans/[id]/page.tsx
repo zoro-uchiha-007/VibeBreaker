@@ -19,12 +19,15 @@ import { FixPlanCard } from "@/components/FixPlanCard";
 import { ScoreRing } from "@/components/ScoreRing";
 import { buildFixPlan, buildMarkdownReport, downloadTextFile } from "@/lib/export";
 import {
+  compareScansApi,
   dismissFindingApi,
+  dismissFindingsBulkApi,
   fetchScanDetail,
+  fetchScans,
   restoreFindingApi,
   scoreTone,
 } from "@/lib/api";
-import type { Finding, ScanDetail } from "@/lib/types";
+import type { Finding, ScanDetail, ScanDiff, ScanSummary } from "@/lib/types";
 
 type StatusFilter = "active" | "dismissed" | "all";
 type VerificationFilter = "all" | "unverified" | "verified";
@@ -55,6 +58,9 @@ export default function ScanReportPage() {
   const [checkFilter, setCheckFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [forceExpandGroups, setForceExpandGroups] = useState<boolean | null>(null);
+  const [otherScans, setOtherScans] = useState<ScanSummary[]>([]);
+  const [compareId, setCompareId] = useState("");
+  const [diff, setDiff] = useState<ScanDiff | null>(null);
 
   useEffect(() => {
     if (!scanId) return;
@@ -63,11 +69,30 @@ export default function ScanReportPage() {
       .then(setScan)
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load scan report."))
       .finally(() => setLoading(false));
+    fetchScans()
+      .then((rows) => setOtherScans(rows.filter((r) => r.id !== scanId && r.status === "completed")))
+      .catch(() => setOtherScans([]));
   }, [scanId]);
+
+  useEffect(() => {
+    if (!compareId || !scanId) {
+      setDiff(null);
+      return;
+    }
+    compareScansApi(scanId, compareId)
+      .then(setDiff)
+      .catch(() => setDiff(null));
+  }, [compareId, scanId]);
 
   async function handleDismiss(findingId: string, reason: string) {
     if (!scan) return;
     const updated = await dismissFindingApi(scan.id, findingId, reason);
+    setScan(updated);
+  }
+
+  async function handleDismissBulk(findingIds: string[], reason: string) {
+    if (!scan) return;
+    const updated = await dismissFindingsBulkApi(scan.id, findingIds, reason);
     setScan(updated);
   }
 
@@ -363,6 +388,63 @@ export default function ScanReportPage() {
         />
       )}
 
+      {/* Re-scan / Compare Diff */}
+      {scan.status !== "failed" && otherScans.length > 0 && (
+        <section className="space-y-3 rounded-xl border border-borderSubtle bg-panel p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-display text-sm font-semibold text-slate-100">
+              Compare with a Previous Scan
+            </h2>
+            <select
+              aria-label="Compare scan selector"
+              value={compareId}
+              onChange={(e) => setCompareId(e.target.value)}
+              className="max-w-xs rounded-md border border-slate-700 bg-[#0A0E14] px-2.5 py-1.5 font-mono text-xs text-slate-100"
+            >
+              <option value="">Select previous scan...</option>
+              {otherScans.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.target_label} ({s.score ?? "—"}/100)
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {diff && (
+            <div className="grid gap-3 text-xs sm:grid-cols-4">
+              <div className="rounded-lg border border-slate-800 bg-[#0A0E14] p-3">
+                <div className="text-slate-400">Score delta</div>
+                <div className="mt-1 font-display text-xl font-bold tabular-nums text-slate-100">
+                  {diff.score_delta === null
+                    ? "—"
+                    : diff.score_delta > 0
+                    ? `+${diff.score_delta}`
+                    : `${diff.score_delta}`}
+                </div>
+              </div>
+              <div className="rounded-lg border border-lime-400/35 bg-lime-400/10 p-3">
+                <div className="text-lime-200">Fixed</div>
+                <div className="mt-1 font-display text-xl font-bold tabular-nums text-lime-300">
+                  {diff.fixed_count}
+                </div>
+              </div>
+              <div className="rounded-lg border border-rose-400/35 bg-rose-500/10 p-3">
+                <div className="text-rose-200">New</div>
+                <div className="mt-1 font-display text-xl font-bold tabular-nums text-rose-300">
+                  {diff.new_count}
+                </div>
+              </div>
+              <div className="rounded-lg border border-slate-700 bg-[#0A0E14] p-3">
+                <div className="text-slate-300">Remaining</div>
+                <div className="mt-1 font-display text-xl font-bold tabular-nums text-slate-100">
+                  {diff.remaining_count}
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Detailed Check Coverage */}
       {scan.status !== "failed" && (
         <section className="rounded-xl border border-borderSubtle bg-panel p-5">
@@ -528,6 +610,7 @@ export default function ScanReportPage() {
                 group={group}
                 forceExpanded={forceExpandGroups}
                 onDismiss={handleDismiss}
+                onDismissBulk={handleDismissBulk}
                 onRestore={handleRestore}
               />
             ))}

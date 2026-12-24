@@ -118,3 +118,19 @@ export interface VerifyCheckResult {
   verification: DomainVerification;
   message: string;
 }
+
+export interface ScanDiff {
+  current_scan_id: string;
+  previous_scan_id: string;
+  current_target: string;
+  previous_target: string;
+  current_score: number | null;
+  previous_score: number | null;
+  score_delta: number | null;
+  fixed_count: number;
+  new_count: number;
+  remaining_count: number;
+  fixed: Finding[];
+  new: Finding[];
+  remaining: Finding[];
+}

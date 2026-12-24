@@ -124,24 +124,24 @@ def test_missing_semgrep_marks_checks_not_run(tmp_path: Path, monkeypatch):
 
 
 def test_unsupported_language_only_marks_not_checked(tmp_path: Path):
-    (tmp_path / "MainActivity.java").write_text("public class MainActivity {}\n", encoding="utf-8")
-    (tmp_path / "Helper.kt").write_text("class Helper\n", encoding="utf-8")
+    (tmp_path / "app.rb").write_text("puts 'hello'\n", encoding="utf-8")
+    (tmp_path / "lib.rs").write_text("fn main() {}\n", encoding="utf-8")
 
     for check in (AuthIdorCheck(), ClientTrustCheck(), WebhooksCheck(), InjectionXssCheck(), RateLimitingCheck()):
         res = check.run(ScanContext(mode="zip", target_path=tmp_path))
-        assert res.status == "not_checked", f"{check.id} should be not_checked on Java/Kotlin-only project"
+        assert res.status == "not_checked", f"{check.id} should be not_checked on Ruby/Rust-only project"
         assert res.files_analysed == 0
         assert "unsupported" in res.note.lower()
 
 
 def test_mixed_supported_and_unsupported_language_marks_partial(tmp_path: Path):
     (tmp_path / "index.ts").write_text("export const x = 1;\n", encoding="utf-8")
-    (tmp_path / "MainActivity.java").write_text("public class MainActivity {}\n", encoding="utf-8")
+    (tmp_path / "app.rb").write_text("puts 'hello'\n", encoding="utf-8")
 
     res = InjectionXssCheck().run(ScanContext(mode="zip", target_path=tmp_path))
     assert res.status == "partial"
     assert res.files_analysed == 1
-    assert ".java" in res.note
+    assert ".rb" in res.note
 
 
 def test_client_trust_aliased_body_vulnerable_and_safe(tmp_path: Path):
@@ -225,6 +225,41 @@ def test_injection_xss_python_format_sql_vulnerable_and_safe(tmp_path: Path):
     vuln_res = InjectionXssCheck().run(ScanContext(mode="zip", target_path=vuln))
     assert len(vuln_res.findings) >= 1
     assert any("sql injection" in f.title.lower() for f in vuln_res.findings)
+
+    safe_res = InjectionXssCheck().run(ScanContext(mode="zip", target_path=safe))
+    assert safe_res.findings == []
+
+
+def test_java_kotlin_go_injection_rules_vulnerable_and_safe(tmp_path: Path):
+    vuln = tmp_path / "vuln"
+    safe = tmp_path / "safe"
+    vuln.mkdir()
+    safe.mkdir()
+
+    (vuln / "Db.java").write_text(
+        "class Db { void q(String id) { db.rawQuery(\"SELECT * FROM users WHERE id = \" + id, null); web.getSettings().setJavaScriptEnabled(true); } }\n",
+        encoding="utf-8",
+    )
+    (vuln / "repo.go").write_text(
+        "package main\nfunc get(db DB, id string) { db.Query(fmt.Sprintf(\"SELECT * FROM users WHERE id = %s\", id)) }\n",
+        encoding="utf-8",
+    )
+
+    (safe / "Db.java").write_text(
+        "class Db { void q(String id) { db.rawQuery(\"SELECT * FROM users WHERE id = ?\", new String[]{id}); web.getSettings().setJavaScriptEnabled(false); } }\n",
+        encoding="utf-8",
+    )
+    (safe / "repo.go").write_text(
+        "package main\nfunc get(db DB, id string) { db.Query(\"SELECT * FROM users WHERE id = $1\", id) }\n",
+        encoding="utf-8",
+    )
+
+    vuln_res = InjectionXssCheck().run(ScanContext(mode="zip", target_path=vuln))
+    assert vuln_res.status == "ran"
+    titles = " | ".join(f.title.lower() for f in vuln_res.findings)
+    assert "java/kotlin" in titles
+    assert "webview" in titles
+    assert "go" in titles
 
     safe_res = InjectionXssCheck().run(ScanContext(mode="zip", target_path=safe))
     assert safe_res.findings == []

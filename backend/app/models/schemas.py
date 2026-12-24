@@ -29,6 +29,27 @@ class DismissFindingRequest(BaseModel):
     reason: str = Field(..., min_length=3, max_length=500, description="Why this finding is a false positive")
 
 
+class BulkDismissRequest(BaseModel):
+    finding_ids: list[str] = Field(..., min_length=1, max_length=500)
+    reason: str = Field(..., min_length=3, max_length=500)
+
+
+class ScanDiffOut(BaseModel):
+    current_scan_id: str
+    previous_scan_id: str
+    current_target: str
+    previous_target: str
+    current_score: int | None
+    previous_score: int | None
+    score_delta: int | None
+    fixed_count: int
+    new_count: int
+    remaining_count: int
+    fixed: list[FindingOut]
+    new: list[FindingOut]
+    remaining: list[FindingOut]
+
+
 class ScanSummaryOut(BaseModel):
     id: str
     mode: str
