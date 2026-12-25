@@ -113,3 +113,5 @@ class HealthOut(BaseModel):
     database: dict[str, Any]
     tools: dict[str, bool]
     single_user_localhost_only: bool = True
+    scans_enabled: bool = True
+    invite_required: bool = False

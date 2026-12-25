@@ -20,6 +20,7 @@ import {
   fetchHealth,
   fetchScanProgress,
   startGithubScanAsync,
+  submitInviteCodeApi,
   submitLiveScan,
   uploadFolderScan,
   uploadZipScan,
@@ -134,6 +135,27 @@ export default function HomePage() {
   const [realProgress, setRealProgress] = useState<ScanProgressState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [health, setHealth] = useState<HealthInfo | null>(null);
+  const [inviteCode, setInviteCode] = useState("");
+  const [inviteUnlocked, setInviteUnlocked] = useState(false);
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [inviteMsg, setInviteMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function handleInviteUnlock(e: React.FormEvent) {
+    e.preventDefault();
+    if (!inviteCode.trim()) return;
+    setInviteBusy(true);
+    setInviteMsg(null);
+    try {
+      await submitInviteCodeApi(inviteCode.trim());
+      setInviteUnlocked(true);
+      setInviteCode("");
+      setInviteMsg({ ok: true, text: "Invite code accepted for this browser session." });
+    } catch (err) {
+      setInviteMsg({ ok: false, text: err instanceof Error ? err.message : "Invalid invite code." });
+    } finally {
+      setInviteBusy(false);
+    }
+  }
 
   useEffect(() => {
     fetchHealth()
@@ -368,6 +390,40 @@ export default function HomePage() {
               Upload, GitHub, and Live URL scanning are disabled in this frontend-only demo. Run VibeBreaker
               locally with Docker Compose or Python to scan your own code.
             </div>
+          )}
+
+          {!IS_DEMO_MODE && health?.scans_enabled === false && (
+            <div role="alert" className="mb-4 rounded-lg border border-rose-400/40 bg-rose-500/10 p-3 text-xs text-rose-200">
+              New scans are temporarily paused by the administrator (kill switch active). Existing reports in History remain readable.
+            </div>
+          )}
+
+          {!IS_DEMO_MODE && health?.invite_required && (
+            <form onSubmit={handleInviteUnlock} className="mb-4 space-y-2 rounded-lg border border-lime-400/35 bg-[#0A0E14] p-3.5 text-xs">
+              <div className="font-medium text-lime-200">
+                Invite-only testing — enter your invite code to unlock scanning
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="password"
+                  value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value)}
+                  placeholder="Enter invite code"
+                  aria-label="Invite code"
+                  className="min-w-[200px] flex-1 rounded-md border border-slate-700 bg-[#07090D] px-3 py-1.5 font-mono text-xs text-slate-100 focus:border-lime-400"
+                />
+                <button
+                  type="submit"
+                  disabled={inviteBusy || !inviteCode.trim()}
+                  className="rounded-md bg-lime-400 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-lime-300 disabled:opacity-50"
+                >
+                  {inviteBusy ? "Checking..." : inviteUnlocked ? "Update code" : "Unlock"}
+                </button>
+              </div>
+              {inviteMsg && (
+                <p className={inviteMsg.ok ? "text-lime-300" : "text-rose-300"}>{inviteMsg.text}</p>
+              )}
+            </form>
           )}
           <div
             role="tablist"

@@ -34,6 +34,13 @@ services:
       VIBEBREAKER_MAX_EXTRACTED_BYTES: "104857600"
       VIBEBREAKER_MAX_EXTRACTED_FILES: "5000"
       VIBEBREAKER_MAX_QUEUED_JOBS: "20"
+      VIBEBREAKER_SCANS_ENABLED: ${VIBEBREAKER_SCANS_ENABLED:-true}
+      VIBEBREAKER_REQUIRE_INVITE: ${VIBEBREAKER_REQUIRE_INVITE:-false}
+      VIBEBREAKER_INVITE_CODE: ${VIBEBREAKER_INVITE_CODE:-}
+      VIBEBREAKER_TEMP_DIR: /shared_uploads
+      VIBEBREAKER_SHARED_UPLOADS_DIR: /shared_uploads
+    volumes:
+      - shared_uploads:/shared_uploads
     depends_on:
       db:
         condition: service_healthy
@@ -56,8 +63,13 @@ services:
     environment:
       VIBEBREAKER_DATABASE_URL: postgresql://vibebreaker:${POSTGRES_PASSWORD:-change-me-local-only}@db:5432/vibebreaker
       VIBEBREAKER_WORKER_MODE: queue
-      VIBEBREAKER_SANDBOX_ENABLED: "false"
+      VIBEBREAKER_SANDBOX_ENABLED: ${VIBEBREAKER_SANDBOX_ENABLED:-false}
+      VIBEBREAKER_SANDBOX_REQUIRED: ${VIBEBREAKER_SANDBOX_REQUIRED:-false}
       VIBEBREAKER_SCAN_TIMEOUT_SECONDS: "120"
+      VIBEBREAKER_TEMP_DIR: /shared_uploads
+      VIBEBREAKER_SHARED_UPLOADS_DIR: /shared_uploads
+    volumes:
+      - shared_uploads:/shared_uploads
     depends_on:
       db:
         condition: service_healthy
@@ -85,3 +97,4 @@ services:
 
 volumes:
   pgdata:
+  shared_uploads:

@@ -100,6 +100,8 @@ export interface HealthInfo {
   };
   tools: Record<string, boolean>;
   single_user_localhost_only: boolean;
+  scans_enabled?: boolean;
+  invite_required?: boolean;
 }
 
 export interface DomainVerification {

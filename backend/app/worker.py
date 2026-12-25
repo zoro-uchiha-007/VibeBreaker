@@ -59,15 +59,32 @@ def _claim_next_job(db, worker_id: str) -> ScanJob | None:
     return job
 
 
+def _resolve_sandbox_mount(target_dir: str) -> str:
+    """
+    If worker runs inside a container with a shared host volume, translate
+    the in-container path to the corresponding host path for `docker run -v`.
+    """
+    if settings.sandbox_host_mount_dir and settings.shared_uploads_dir:
+        src = str(target_dir).replace("\\", "/")
+        base = str(settings.shared_uploads_dir).rstrip("/\\").replace("\\", "/")
+        if src.startswith(base):
+            rel = src[len(base):].lstrip("/")
+            host_base = settings.sandbox_host_mount_dir.rstrip("/\\")
+            return f"{host_base}/{rel}" if rel else host_base
+    return target_dir
+
+
 def _run_in_docker_sandbox(target_dir: str, mode: str, *, allow_network: bool = False) -> dict:
     """
     Launch an ephemeral, non-root, resource-limited scanner container with:
-    - no DB credentials or app secrets
+    - no DB credentials, no invite code, and no app secrets
     - read-only root filesystem and read-only /workspace mount
     - dropped Linux capabilities and no-new-privileges
     - strict CPU, memory, PID, tmpfs, and timeout limits
     - --network=none unless a check explicitly requires registry access
+    Never falls back to running scanned code on the host.
     """
+    mount_src = _resolve_sandbox_mount(target_dir)
     cmd = [
         "docker", "run", "--rm",
         "--user", "10001:10001",
@@ -79,22 +96,87 @@ def _run_in_docker_sandbox(target_dir: str, mode: str, *, allow_network: bool = 
         "--cpus", str(settings.sandbox_cpus),
         "--memory", str(settings.sandbox_memory),
         "--network", "bridge" if allow_network else "none",
-        "-v", f"{target_dir}:/workspace:ro",
+        "-v", f"{mount_src}:/workspace:ro",
         settings.sandbox_image,
         "/workspace",
         mode,
     ]
-    proc = subprocess.run(
-        cmd,
-        capture_output=True,
-        text=True,
-        timeout=settings.scan_timeout_seconds,
-        check=False,
-        stdin=subprocess.DEVNULL,
-    )
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=settings.scan_timeout_seconds,
+            check=False,
+            stdin=subprocess.DEVNULL,
+            env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError(f"Isolation sandbox failed (refusing host fallback): {exc}") from exc
     if proc.returncode != 0:
-        raise RuntimeError(f"Sandbox exited {proc.returncode}: {(proc.stderr or '').strip()[:300]}")
+        raise RuntimeError(
+            f"Isolation sandbox exited {proc.returncode} (refusing host fallback): {(proc.stderr or '').strip()[:300]}"
+        )
     return json.loads(proc.stdout)
+
+
+def _persist_sandbox_results(db, scan: Scan, payload: dict) -> None:
+    from app.core.scoring import ScoreItem, calculate_score
+
+    all_findings = []
+    checks_ran = []
+    checks_skipped = []
+    for res in payload.get("results", []):
+        entry = {
+            "check_id": res["check_id"],
+            "check_name": res["check_name"],
+            "status": res["status"],
+            "tool_used": res["tool_used"],
+            "finding_count": len(res.get("findings", [])),
+            "files_analysed": res.get("files_analysed"),
+            "note": res.get("note", ""),
+        }
+        if res["status"] in ("ran", "partial"):
+            checks_ran.append(entry)
+        else:
+            checks_skipped.append(entry)
+        for f in res.get("findings", []):
+            all_findings.append(f)
+
+    score_items = [ScoreItem(check_id=f["check_id"], severity=f["severity"]) for f in all_findings]
+    score_result = calculate_score(score_items)
+    bd = score_result.to_dict()
+    bd["coverage"] = {
+        "ran": [c["check_id"] for c in checks_ran if c["status"] == "ran"],
+        "partial": [c["check_id"] for c in checks_ran if c["status"] == "partial"],
+        "not_checked": [c["check_id"] for c in checks_skipped if c["status"] == "not_checked"],
+        "not_run": [c["check_id"] for c in checks_skipped if c["status"] == "not_run"],
+        "error": [c["check_id"] for c in checks_skipped if c["status"] == "error"],
+    }
+
+    for f in all_findings:
+        db.add(Finding(
+            scan_id=scan.id,
+            check_id=f["check_id"],
+            title=f["title"],
+            severity=f["severity"],
+            confidence=f["confidence"],
+            tool_used=f["tool_used"],
+            location=f["location"],
+            code_snippet=f.get("code_snippet"),
+            explanation=f["explanation"],
+            suggested_fix=f["suggested_fix"],
+            ai_prompt=f["ai_prompt"],
+            fingerprint=f["fingerprint"],
+            metadata_json=f.get("metadata") or {},
+        ))
+    scan.status = "completed"
+    scan.score = score_result.score
+    scan.score_breakdown = bd
+    scan.checks_ran = checks_ran
+    scan.checks_skipped = checks_skipped
+    scan.completed_at = datetime.now(timezone.utc)
+    db.commit()
 
 
 def _process_job(job_id: str, worker_id: str) -> None:
@@ -116,7 +198,36 @@ def _process_job(job_id: str, worker_id: str) -> None:
         total_steps = 1 + len(registry.get_for_mode("code" if job.mode in ("zip", "github") else "live"))
         progress_store.init(scan.id, job.owner_session_hash, total_steps=total_steps, stage="Worker picked up job...", db=db)
 
-        if job.mode == "github":
+        must_sandbox = settings.sandbox_enabled or settings.sandbox_required or settings.public_mode
+
+        if job.mode == "zip":
+            from pathlib import Path
+            payload_dir = Path(job.payload_path or "")
+            temp_root = payload_dir.parent if payload_dir.name == "src" else payload_dir
+            if not payload_dir.exists():
+                raise RuntimeError("Uploaded payload directory is missing or already deleted.")
+
+            def on_prog(stage: str, done: int, total: int) -> None:
+                progress_store.update(scan.id, stage=stage, completed_steps=done, total_steps=total, db=db)
+
+            if must_sandbox:
+                progress_store.update(scan.id, stage="Running checks in isolated container...", completed_steps=0, total_steps=total_steps, db=db)
+                payload = _run_in_docker_sandbox(str(payload_dir), "zip", allow_network=False)
+                _persist_sandbox_results(db, scan, payload)
+            else:
+                run_scan_pipeline(
+                    db=db,
+                    registry=registry,
+                    mode="zip",
+                    target_label=scan.target_label,
+                    context=ScanContext(mode="zip", target_path=payload_dir),
+                    owner_session_hash=job.owner_session_hash,
+                    client_ip="worker",
+                    cleanup_path=temp_root,
+                    existing_scan=scan,
+                    on_progress=on_prog,
+                )
+        elif job.mode == "github":
             progress_store.update(scan.id, stage="Cloning public GitHub repository...", completed_steps=0, total_steps=total_steps, db=db)
             temp_root = make_scan_temp_dir("vb_gh_")
             repo_dir = safe_clone_github_repo(job.target_url or "", temp_root)
@@ -125,53 +236,10 @@ def _process_job(job_id: str, worker_id: str) -> None:
             def on_prog(stage: str, done: int, total: int) -> None:
                 progress_store.update(scan.id, stage=stage, completed_steps=1 + done, total_steps=1 + total, db=db)
 
-            if settings.sandbox_enabled:
-                from app.core.scoring import ScoreItem, calculate_score
-                payload = _run_in_docker_sandbox(str(repo_dir), "github", allow_network=True)
-                all_findings = []
-                checks_ran = []
-                for res in payload.get("results", []):
-                    checks_ran.append({
-                        "check_id": res["check_id"],
-                        "check_name": res["check_name"],
-                        "status": res["status"],
-                        "tool_used": res["tool_used"],
-                        "finding_count": len(res.get("findings", [])),
-                        "files_analysed": res.get("files_analysed"),
-                        "note": res.get("note", ""),
-                    })
-                    for f in res.get("findings", []):
-                        all_findings.append(f)
-                score_items = [
-                    ScoreItem(check_id=f["check_id"], severity=f["severity"])
-                    for f in all_findings
-                ]
-                score_result = calculate_score(score_items)
-                score = score_result.score
-                bd = score_result.to_dict()
-                for f in all_findings:
-                    db.add(Finding(
-                        scan_id=scan.id,
-                        check_id=f["check_id"],
-                        title=f["title"],
-                        severity=f["severity"],
-                        confidence=f["confidence"],
-                        tool_used=f["tool_used"],
-                        location=f["location"],
-                        code_snippet=f.get("code_snippet"),
-                        explanation=f["explanation"],
-                        suggested_fix=f["suggested_fix"],
-                        ai_prompt=f["ai_prompt"],
-                        fingerprint=f["fingerprint"],
-                        metadata_json=f.get("metadata") or {},
-                    ))
-                scan.status = "completed"
-                scan.score = score
-                scan.score_breakdown = bd
-                scan.checks_ran = checks_ran
-                scan.checks_skipped = []
-                scan.completed_at = datetime.now(timezone.utc)
-                db.commit()
+            if must_sandbox:
+                progress_store.update(scan.id, stage="Running checks in isolated container...", completed_steps=1, total_steps=total_steps, db=db)
+                payload = _run_in_docker_sandbox(str(repo_dir), "github", allow_network=False)
+                _persist_sandbox_results(db, scan, payload)
             else:
                 run_scan_pipeline(
                     db=db,

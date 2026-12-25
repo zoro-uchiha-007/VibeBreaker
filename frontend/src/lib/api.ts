@@ -79,6 +79,20 @@ export function scoreTone(score: number | null, coverage: CoverageMap | null | u
   };
 }
 
+export async function submitInviteCodeApi(code: string): Promise<{ ok: boolean }> {
+  if (IS_DEMO_MODE) return { ok: true };
+  const res = await fetch("/api/invite/verify", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Invalid invite code." }));
+    throw new Error(err.detail || "Invalid invite code.");
+  }
+  return res.json();
+}
+
 export async function fetchHealth(): Promise<HealthInfo> {
   if (IS_DEMO_MODE) {
     return {

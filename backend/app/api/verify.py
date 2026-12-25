@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
+from app.core.access import enforce_invite
 from app.core.engine import log_audit
 from app.core.rate_limit import enforce_rate_limit
 from app.core.session import (
@@ -68,7 +69,7 @@ def list_verifications(request: Request, response: Response, db: Session = Depen
 @router.post(
     "/start",
     response_model=DomainVerificationOut,
-    dependencies=[Depends(enforce_same_origin), Depends(enforce_rate_limit)],
+    dependencies=[Depends(enforce_same_origin), Depends(enforce_invite), Depends(enforce_rate_limit)],
 )
 def start_verification(
     payload: VerifyStartRequest,
@@ -109,7 +110,7 @@ def start_verification(
 @router.post(
     "/{verification_id}/check",
     response_model=VerifyCheckResultOut,
-    dependencies=[Depends(enforce_same_origin), Depends(enforce_rate_limit)],
+    dependencies=[Depends(enforce_same_origin), Depends(enforce_invite), Depends(enforce_rate_limit)],
 )
 def run_verification_check(
     verification_id: str,

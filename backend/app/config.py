@@ -35,16 +35,24 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     cookie_domain: str | None = None               # e.g. ".yourdomain.com"
 
+    # Kill switch & invite-only access gate (no user accounts)
+    scans_enabled: bool = True
+    require_invite: bool = False
+    invite_code: str = ""
+
     # Worker & container sandbox execution
     # worker_mode: "inline" (default for local dev/tests) | "queue" (separate worker process)
     worker_mode: str = "inline"
     worker_poll_seconds: float = 1.0
     sandbox_enabled: bool = False
+    sandbox_required: bool = False                 # True in invite/public mode: NEVER fall back to host
     sandbox_image: str = "vibebreaker-scanner:latest"
     sandbox_cpus: str = "1"
     sandbox_memory: str = "1g"
     sandbox_tmpfs_mb: int = 256
     sandbox_pids_limit: int = 256
+    shared_uploads_dir: str = str(BASE_DIR / "tmp_scans")
+    sandbox_host_mount_dir: str | None = None
 
     # Temp directory root for uploads/clones (always deleted in finally block)
     temp_dir: str = str(BASE_DIR / "tmp_scans")

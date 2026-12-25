@@ -2,14 +2,17 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
 from app.api.scans import router as scans_router
 from app.api.verify import router as verify_router
 from app.config import settings
+from app.core.access import is_invite_required, set_invite_cookie, verify_invite_code
 from app.core.logging_utils import install_log_redaction
+from app.core.rate_limit import enforce_rate_limit
 from app.core.session import get_allowed_origins, is_https_request, purge_expired_scans
 from app.core.tools import find_tool
 from app.db import database as db_mod
@@ -74,6 +77,20 @@ app.include_router(scans_router)
 app.include_router(verify_router)
 
 
+class InviteVerifyRequest(BaseModel):
+    code: str = Field(..., min_length=1, max_length=256)
+
+
+@app.post("/api/invite/verify", tags=["system"], dependencies=[Depends(enforce_rate_limit)])
+def verify_invite(payload: InviteVerifyRequest, request: Request, response: Response):
+    if not is_invite_required():
+        return {"ok": True, "invite_required": False}
+    if not verify_invite_code(payload.code):
+        raise HTTPException(status_code=401, detail="Invalid invite code.")
+    set_invite_cookie(request, response)
+    return {"ok": True, "invite_required": True}
+
+
 @app.get("/api/health", response_model=HealthOut, tags=["system"])
 def health():
     return HealthOut(
@@ -87,6 +104,8 @@ def health():
             "semgrep": find_tool("semgrep") is not None,
         },
         single_user_localhost_only=not settings.public_mode,
+        scans_enabled=bool(settings.scans_enabled),
+        invite_required=is_invite_required(),
     )
 
 

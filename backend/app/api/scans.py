@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.checks import build_default_registry
 from app.config import settings
+from app.core.access import enforce_invite, enforce_scans_enabled
 from app.core.engine import log_audit, run_scan_pipeline
 from app.core.rate_limit import check_global_queue_limit, enforce_rate_limit
 from app.core.registry import ScanContext
@@ -388,7 +389,12 @@ def restore_finding(
 @router.post(
     "/code",
     response_model=ScanDetailOut,
-    dependencies=[Depends(enforce_same_origin), Depends(enforce_rate_limit)],
+    dependencies=[
+        Depends(enforce_same_origin),
+        Depends(enforce_scans_enabled),
+        Depends(enforce_invite),
+        Depends(enforce_rate_limit),
+    ],
 )
 async def scan_code_zip(
     request: Request,
@@ -439,6 +445,34 @@ async def scan_code_zip(
         cleanup_dir(temp_root)
         raise
 
+    if settings.worker_mode == "queue":
+        check_global_queue_limit(db)
+        total_steps = len(registry.get_for_mode("code"))
+        scan = Scan(
+            owner_session_hash=session_hash,
+            mode="zip",
+            target_label=Path(filename).name,
+            status="queued",
+            database_engine=db_mod.get_database_status()["engine"],
+            progress_stage="Queued for isolated worker...",
+            progress_completed=0,
+            progress_total=total_steps,
+            progress_percent=0,
+        )
+        db.add(scan)
+        db.commit()
+        db.refresh(scan)
+        job = ScanJob(
+            scan_id=scan.id,
+            owner_session_hash=session_hash,
+            mode="zip",
+            payload_path=str(extract_dir),
+            status="queued",
+        )
+        db.add(job)
+        db.commit()
+        return _to_detail(scan)
+
     scan = await run_in_threadpool(
         run_scan_pipeline,
         db=db,
@@ -471,7 +505,12 @@ def _validate_relative_upload_path(rel_path: str, base_resolved: Path) -> Path:
 @router.post(
     "/folder",
     response_model=ScanDetailOut,
-    dependencies=[Depends(enforce_same_origin), Depends(enforce_rate_limit)],
+    dependencies=[
+        Depends(enforce_same_origin),
+        Depends(enforce_scans_enabled),
+        Depends(enforce_invite),
+        Depends(enforce_rate_limit),
+    ],
 )
 async def scan_code_folder(
     request: Request,
@@ -535,6 +574,34 @@ async def scan_code_folder(
         raise
 
     safe_label = Path(folder_name.replace("\\", "/")).name or "folder-upload"
+    if settings.worker_mode == "queue":
+        check_global_queue_limit(db)
+        total_steps = len(registry.get_for_mode("code"))
+        scan = Scan(
+            owner_session_hash=session_hash,
+            mode="zip",
+            target_label=f"{safe_label} (folder)",
+            status="queued",
+            database_engine=db_mod.get_database_status()["engine"],
+            progress_stage="Queued for isolated worker...",
+            progress_completed=0,
+            progress_total=total_steps,
+            progress_percent=0,
+        )
+        db.add(scan)
+        db.commit()
+        db.refresh(scan)
+        job = ScanJob(
+            scan_id=scan.id,
+            owner_session_hash=session_hash,
+            mode="zip",
+            payload_path=str(extract_dir),
+            status="queued",
+        )
+        db.add(job)
+        db.commit()
+        return _to_detail(scan)
+
     scan = await run_in_threadpool(
         run_scan_pipeline,
         db=db,
@@ -552,7 +619,12 @@ async def scan_code_folder(
 @router.post(
     "/github",
     response_model=ScanDetailOut,
-    dependencies=[Depends(enforce_same_origin), Depends(enforce_rate_limit)],
+    dependencies=[
+        Depends(enforce_same_origin),
+        Depends(enforce_scans_enabled),
+        Depends(enforce_invite),
+        Depends(enforce_rate_limit),
+    ],
 )
 def scan_github_repo(
     payload: GitHubScanRequest,
@@ -697,7 +769,12 @@ def _run_github_scan_worker(
 
 @router.post(
     "/github/start",
-    dependencies=[Depends(enforce_same_origin), Depends(enforce_rate_limit)],
+    dependencies=[
+        Depends(enforce_same_origin),
+        Depends(enforce_scans_enabled),
+        Depends(enforce_invite),
+        Depends(enforce_rate_limit),
+    ],
 )
 def start_github_scan_async(
     payload: GitHubScanRequest,
@@ -767,7 +844,12 @@ def start_github_scan_async(
 @router.post(
     "/live",
     response_model=ScanDetailOut,
-    dependencies=[Depends(enforce_same_origin), Depends(enforce_rate_limit)],
+    dependencies=[
+        Depends(enforce_same_origin),
+        Depends(enforce_scans_enabled),
+        Depends(enforce_invite),
+        Depends(enforce_rate_limit),
+    ],
 )
 def scan_live_url(
     payload: LiveScanRequest,
