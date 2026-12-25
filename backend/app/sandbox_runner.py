@@ -20,7 +20,7 @@ from app.checks.injection_xss import InjectionXssCheck
 from app.checks.rate_limiting import RateLimitingCheck
 from app.checks.secrets import SecretsCheck
 from app.checks.webhooks import WebhooksCheck
-from app.core.masking import redact_secrets_in_text
+from app.core.masking import mask_text_secrets
 from app.core.registry import ScanContext
 
 
@@ -39,15 +39,15 @@ CHECKS = [
 def _serialize_finding(f) -> dict:
     return {
         "check_id": f.check_id,
-        "title": redact_secrets_in_text(f.title),
+        "title": mask_text_secrets(f.title),
         "severity": f.severity,
         "confidence": f.confidence,
         "tool_used": f.tool_used,
         "location": f.location,
-        "code_snippet": redact_secrets_in_text(f.code_snippet) if f.code_snippet else None,
-        "explanation": redact_secrets_in_text(f.explanation),
-        "suggested_fix": redact_secrets_in_text(f.suggested_fix),
-        "ai_prompt": redact_secrets_in_text(f.ai_prompt),
+        "code_snippet": mask_text_secrets(f.code_snippet) if f.code_snippet else None,
+        "explanation": mask_text_secrets(f.explanation),
+        "suggested_fix": mask_text_secrets(f.suggested_fix),
+        "ai_prompt": mask_text_secrets(f.ai_prompt),
         "fingerprint": f.fingerprint,
         "metadata": f.metadata or {},
     }

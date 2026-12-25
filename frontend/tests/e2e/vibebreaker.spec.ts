@@ -207,7 +207,8 @@ test.describe("VibeBreaker E2E (isolated temp DB & temp dir, headless Chromium)"
     await page.getByRole("button", { name: /Generate verification token/i }).click();
 
     await expect(page.getByText("demo.example.com").first()).toBeVisible();
-    await expect(page.getByText(/vibebreaker-verify=/i)).toBeVisible();
+    await page.getByText("Show technical details").click();
+    await expect(page.getByText(/vibebreaker-verify=/i).first()).toBeVisible();
     await expect(page.getByText("Pending")).toBeVisible();
     await expect(page.getByRole("button", { name: /Verify now/i })).toBeVisible();
   });

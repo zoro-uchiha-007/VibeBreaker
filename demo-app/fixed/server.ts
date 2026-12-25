@@ -28,8 +28,9 @@ app.post("/api/stripe/webhook", async (req, res) => {
   res.json({ received: true });
 });
 
-// Safe: parameterized SQL query
+// Safe: parameterized SQL query + authentication check
 app.get("/api/users", async (req, res) => {
+  if (!req.user?.isAdmin) return res.status(403).json({ error: "Forbidden" });
   const rows = await db.query("SELECT * FROM users WHERE email = $1", [req.query.email]);
   res.json(rows);
 });
