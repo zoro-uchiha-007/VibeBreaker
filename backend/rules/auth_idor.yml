@@ -3,8 +3,8 @@ rules:
     languages: [javascript, typescript]
     severity: WARNING
     message: >-
-      This state-changing Express route deletes or updates data using `req.params.id`
-      without an obvious authentication middleware or ownership check (`userId` / `req.user`).
+      This state-changing Express route deletes or updates data without an obvious
+      authentication middleware or ownership check (`userId` / `req.user`).
       Anyone who guesses an ID may be able to modify another user's record (IDOR).
     metadata:
       vb_title: Possible missing auth or IDOR on route
@@ -28,7 +28,40 @@ rules:
               $APP.put($ROUTE, (req, res) => { $...BODY })
           - pattern: |
               $APP.patch($ROUTE, (req, res) => { $...BODY })
-      - pattern-not-regex: "(?s)(req\\.user|session\\.user|getSession|userId)"
+          - pattern: |
+              $APP.delete($ROUTE, function(req, res) { $...BODY })
+          - pattern: |
+              $APP.put($ROUTE, function(req, res) { $...BODY })
+          - pattern: |
+              $APP.patch($ROUTE, function(req, res) { $...BODY })
+      - pattern-not-regex: "(?s)(req\\.user|req\\.auth|session\\.user|getSession|userId|authenticatedUser)"
+
+  - id: vb-express-sensitive-get-no-auth
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      This Express GET route appears to expose sensitive user, admin, order, invoice,
+      or account records without an obvious authentication middleware or ownership check.
+    metadata:
+      vb_title: Possible missing auth or IDOR on sensitive GET route
+      vb_severity: high
+      vb_confidence: medium
+      vb_heuristic: true
+      vb_fix: >-
+        Attach authentication/authorization middleware before the handler (e.g. `requireAuth`,
+        `requireAdmin`) and scope database queries to the authenticated user.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              $APP.get($ROUTE, async (req, res) => { $...BODY })
+          - pattern: |
+              $APP.get($ROUTE, (req, res) => { $...BODY })
+          - pattern: |
+              $APP.get($ROUTE, function(req, res) { $...BODY })
+      - metavariable-regex:
+          metavariable: $ROUTE
+          regex: "(?i).*/(admin|users?|accounts?|orders?|invoices?|payments?|baskets?|wallets?|profiles?)(/.*)?['\"]?$"
+      - pattern-not-regex: "(?si)(req\\.user|req\\.auth|session\\.user|getSession|userId|authenticatedUser|isAdmin|requireAuth)"
 
   - id: vb-fastapi-route-no-auth-idor
     languages: [python]

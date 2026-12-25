@@ -19,7 +19,13 @@ rules:
               $APP.post($ROUTE, async (req, res) => { $...BODY })
           - pattern: |
               $APP.post($ROUTE, (req, res) => { $...BODY })
+          - pattern: |
+              $APP.post($ROUTE, function(req, res) { $...BODY })
+          - pattern: |
+              $APP.post($ROUTE, async (req, res, next) => { $...BODY })
+          - pattern: |
+              $APP.post($ROUTE, (req, res, next) => { $...BODY })
       - metavariable-regex:
           metavariable: $ROUTE
-          regex: "(?i).*/(login|signin|auth|chat|generate|ai|completion).*"
-      - pattern-not-regex: "(?si)(rateLimit|limiter|throttle|ratelimit)"
+          regex: "(?i).*/(login|signin|signup|register|reset[-_]?password|forgot[-_]?password|otp|2fa|token|auth|chat|generate|ai|llm|prompt|completion).*"
+      - pattern-not-regex: "(?si)(rateLimit|limiter|throttle|ratelimit|slowDown)"

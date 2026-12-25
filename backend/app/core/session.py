@@ -15,14 +15,20 @@ SESSION_COOKIE_NAME = "vb_session"
 SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60  # 7 days
 RETENTION_DAYS = 7
 
-ALLOWED_ORIGINS = {
-    o.rstrip("/")
-    for o in (
-        *settings.cors_origins,
-        f"http://{settings.bind_host}:{settings.bind_port}",
-        f"http://localhost:{settings.bind_port}",
-    )
-}
+def get_allowed_origins() -> set[str]:
+    origins = {o.rstrip("/") for o in settings.cors_origins if o}
+    if not settings.public_mode:
+        origins.add(f"http://{settings.bind_host}:{settings.bind_port}")
+        origins.add(f"http://localhost:{settings.bind_port}")
+    return origins
+
+
+ALLOWED_ORIGINS = get_allowed_origins()
+
+
+def is_https_request(request: Request) -> bool:
+    proto = (request.headers.get("x-forwarded-proto") or "").split(",", 1)[0].strip().lower()
+    return request.url.scheme == "https" or proto == "https"
 
 
 def hash_session_token(token: str) -> str:
@@ -45,16 +51,19 @@ def ensure_session_hash(request: Request, response: Response) -> str:
     token = request.cookies.get(SESSION_COOKIE_NAME)
     if not token or len(token) < 16:
         token = secrets.token_urlsafe(32)
-        is_https = request.url.scheme == "https"
-        response.set_cookie(
+        secure_flag = settings.cookie_secure or settings.public_mode or is_https_request(request)
+        cookie_kwargs = dict(
             key=SESSION_COOKIE_NAME,
             value=token,
             max_age=SESSION_MAX_AGE_SECONDS,
             httponly=True,
             samesite="lax",
-            secure=is_https,
+            secure=secure_flag,
             path="/",
         )
+        if settings.cookie_domain:
+            cookie_kwargs["domain"] = settings.cookie_domain
+        response.set_cookie(**cookie_kwargs)
     return hash_session_token(token)
 
 
@@ -71,7 +80,8 @@ def enforce_same_origin(request: Request) -> None:
         )
 
     origin = (request.headers.get("origin") or "").rstrip("/")
-    if origin and origin not in ALLOWED_ORIGINS:
+    allowed = get_allowed_origins()
+    if origin and origin not in allowed:
         raise HTTPException(
             status_code=403,
             detail="Cross-origin request blocked.",

@@ -14,18 +14,62 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    security_opt:
+      - no-new-privileges:true
+    cpus: "1.0"
+    mem_limit: 512m
 
   backend:
     build:
       context: ./backend
     environment:
       VIBEBREAKER_DATABASE_URL: postgresql://vibebreaker:${POSTGRES_PASSWORD:-change-me-local-only}@db:5432/vibebreaker
-      VIBEBREAKER_BIND_HOST: 127.0.0.1
+      VIBEBREAKER_BIND_HOST: 0.0.0.0
+      VIBEBREAKER_WORKER_MODE: queue
+      VIBEBREAKER_PUBLIC_MODE: ${VIBEBREAKER_PUBLIC_MODE:-false}
+      VIBEBREAKER_COOKIE_SECURE: ${VIBEBREAKER_COOKIE_SECURE:-false}
+      VIBEBREAKER_COOKIE_DOMAIN: ${VIBEBREAKER_COOKIE_DOMAIN:-}
+      VIBEBREAKER_CORS_ORIGINS: ${VIBEBREAKER_CORS_ORIGINS:-["http://127.0.0.1:3000","http://localhost:3000"]}
+      VIBEBREAKER_MAX_ZIP_BYTES: "26214400"
+      VIBEBREAKER_MAX_EXTRACTED_BYTES: "104857600"
+      VIBEBREAKER_MAX_EXTRACTED_FILES: "5000"
+      VIBEBREAKER_MAX_QUEUED_JOBS: "20"
     depends_on:
       db:
         condition: service_healthy
     ports:
       - "127.0.0.1:8000:8000"
+    security_opt:
+      - no-new-privileges:true
+    cpus: "1.0"
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  worker:
+    build:
+      context: ./backend
+    command: ["python", "-m", "app.worker"]
+    environment:
+      VIBEBREAKER_DATABASE_URL: postgresql://vibebreaker:${POSTGRES_PASSWORD:-change-me-local-only}@db:5432/vibebreaker
+      VIBEBREAKER_WORKER_MODE: queue
+      VIBEBREAKER_SANDBOX_ENABLED: "false"
+      VIBEBREAKER_SCAN_TIMEOUT_SECONDS: "120"
+    depends_on:
+      db:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cpus: "1.5"
+    mem_limit: 1536m
+    pids_limit: 256
 
   frontend:
     build:
@@ -34,6 +78,10 @@ services:
       - backend
     ports:
       - "127.0.0.1:3000:3000"
+    security_opt:
+      - no-new-privileges:true
+    cpus: "0.5"
+    mem_limit: 512m
 
 volumes:
   pgdata:

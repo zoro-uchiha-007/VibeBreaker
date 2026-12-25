@@ -33,10 +33,45 @@ class Scan(Base):
     summary_counts = Column(JSON, nullable=True)
     database_engine = Column(String(32), nullable=True)
     error_message = Column(Text, nullable=True)
+    # Persistent progress (survives restarts & shared across API/worker containers)
+    progress_stage = Column(String(255), nullable=True)
+    progress_completed = Column(Integer, nullable=False, default=0)
+    progress_total = Column(Integer, nullable=False, default=1)
+    progress_percent = Column(Integer, nullable=False, default=0)
     created_at = Column(DateTime(timezone=True), default=_utcnow, nullable=False)
     completed_at = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow, nullable=False)
 
     findings = relationship("Finding", back_populates="scan", cascade="all, delete-orphan")
+
+
+class ScanJob(Base):
+    """Persistent job queue row processed by the separate worker container."""
+    __tablename__ = "scan_jobs"
+
+    id = Column(String(36), primary_key=True, default=_uuid)
+    scan_id = Column(String(36), ForeignKey("scans.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    owner_session_hash = Column(String(64), nullable=True, index=True)
+    mode = Column(String(16), nullable=False)  # zip | github | live
+    target_url = Column(String(1024), nullable=True)
+    payload_path = Column(String(1024), nullable=True)  # deleted immediately after worker completes
+    status = Column(String(20), nullable=False, default="queued", index=True)  # queued | running | completed | failed
+    attempts = Column(Integer, nullable=False, default=0)
+    max_attempts = Column(Integer, nullable=False, default=1)
+    worker_id = Column(String(128), nullable=True)
+    error_message = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=_utcnow, nullable=False, index=True)
+    started_at = Column(DateTime(timezone=True), nullable=True)
+    finished_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class RateLimitHit(Base):
+    """Persistent sliding-window rate-limit event (per IP and per session)."""
+    __tablename__ = "rate_limit_hits"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    bucket_key = Column(String(160), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), default=_utcnow, nullable=False, index=True)
 
 
 class Finding(Base):

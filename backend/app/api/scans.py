@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.checks import build_default_registry
 from app.config import settings
 from app.core.engine import log_audit, run_scan_pipeline
-from app.core.rate_limit import enforce_rate_limit
+from app.core.rate_limit import check_global_queue_limit, enforce_rate_limit
 from app.core.registry import ScanContext
 from app.core.safe_archive import (
     UnsafeArchiveError,
@@ -37,7 +37,7 @@ from urllib.parse import urlparse
 from app.core.progress import progress_store
 from app.core.ssrf import SSRFBlockedError, validate_and_resolve_host
 from app.db import database as db_mod
-from app.db.models import DomainVerification, Finding, Scan
+from app.db.models import DomainVerification, Finding, Scan, ScanJob
 from app.models.schemas import (
     BulkDismissRequest,
     DismissFindingRequest,
@@ -609,7 +609,7 @@ def scan_github_repo(
 
 @router.get("/{scan_id}/progress")
 def get_scan_progress(scan_id: str, request: Request, db: Session = Depends(get_db)):
-    """Return real step-by-step progress for a scan owned by this browser session."""
+    """Return persistent step-by-step progress for a scan owned by this browser session."""
     session_hash = get_existing_session_hash(request)
     if not session_hash:
         raise HTTPException(status_code=404, detail="Scan not found.")
@@ -620,16 +620,27 @@ def get_scan_progress(scan_id: str, request: Request, db: Session = Depends(get_
             raise HTTPException(status_code=404, detail="Scan not found.")
         return live.to_dict()
 
-    # Fallback to persisted DB scan state if server restarted or progress expired
+    # Persistent DB progress (survives restarts & shared across API/worker containers)
     scan = _get_owned_scan(db, scan_id, session_hash)
-    pct = 100 if scan.status == "completed" else 0
+    total = max(1, scan.progress_total or 1)
+    done = scan.progress_completed or 0
+    if scan.status == "completed":
+        return {
+            "scan_id": scan.id,
+            "status": "completed",
+            "stage": "Scan complete",
+            "completed_steps": total,
+            "total_steps": total,
+            "percent": 100,
+            "error_message": None,
+        }
     return {
         "scan_id": scan.id,
         "status": scan.status,
-        "stage": "Scan completed" if scan.status == "completed" else (scan.error_message or scan.status),
-        "completed_steps": 1 if scan.status == "completed" else 0,
-        "total_steps": 1,
-        "percent": pct,
+        "stage": scan.progress_stage or (scan.error_message or scan.status),
+        "completed_steps": done,
+        "total_steps": total,
+        "percent": int(scan.progress_percent or 0),
         "error_message": scan.error_message,
     }
 
@@ -648,14 +659,14 @@ def _run_github_scan_worker(
         scan = db.query(Scan).filter(Scan.id == scan_id).first()
         if not scan:
             return
-        progress_store.update(scan_id, stage="Cloning public GitHub repository...", completed_steps=0, total_steps=total_steps)
+        progress_store.update(scan_id, stage="Cloning public GitHub repository...", completed_steps=0, total_steps=total_steps, db=db)
         temp_root = make_scan_temp_dir("vb_gh_")
         repo_dir = safe_clone_github_repo(canonical_url, temp_root)
-        progress_store.update(scan_id, stage="Repository cloned. Starting static checks...", completed_steps=1, total_steps=total_steps)
+        progress_store.update(scan_id, stage="Repository cloned. Starting static checks...", completed_steps=1, total_steps=total_steps, db=db)
 
         def on_prog(stage: str, done: int, total: int) -> None:
             # Step 1 is cloning; steps 2..N+1 are the checks
-            progress_store.update(scan_id, stage=stage, completed_steps=1 + done, total_steps=1 + total)
+            progress_store.update(scan_id, stage=stage, completed_steps=1 + done, total_steps=1 + total, db=db)
 
         run_scan_pipeline(
             db=db,
@@ -669,7 +680,7 @@ def _run_github_scan_worker(
             existing_scan=scan,
             on_progress=on_prog,
         )
-        progress_store.update(scan_id, stage="Scan complete", status="completed", completed_steps=total_steps, total_steps=total_steps)
+        progress_store.update(scan_id, stage="Scan complete", status="completed", completed_steps=total_steps, total_steps=total_steps, db=db)
     except Exception as exc:
         cleanup_dir(temp_root)
         scan = db.query(Scan).filter(Scan.id == scan_id).first()
@@ -679,7 +690,7 @@ def _run_github_scan_worker(
             scan.error_message = str(exc)
             scan.completed_at = datetime.now(timezone.utc)
             db.commit()
-        progress_store.update(scan_id, stage="Scan failed", status="failed", error_message=str(exc))
+        progress_store.update(scan_id, stage="Scan failed", status="failed", error_message=str(exc), db=db)
     finally:
         db.close()
 
@@ -695,6 +706,7 @@ def start_github_scan_async(
     db: Session = Depends(get_db),
 ):
     purge_expired_scans(db)
+    check_global_queue_limit(db)
     session_hash = ensure_session_hash(request, response)
     client_ip = request.client.host if request.client else "unknown"
     try:
@@ -711,19 +723,36 @@ def start_github_scan_async(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     target_label = canonical.removesuffix(".git")
+    total_steps = 1 + len(registry.get_for_mode("code"))
+    initial_status = "queued" if settings.worker_mode == "queue" else "running"
     scan = Scan(
         owner_session_hash=session_hash,
         mode="github",
         target_label=target_label,
-        status="running",
+        status=initial_status,
         database_engine=db_mod.get_database_status()["engine"],
+        progress_stage="Queued for worker..." if initial_status == "queued" else "Queued...",
+        progress_completed=0,
+        progress_total=total_steps,
+        progress_percent=0,
     )
     db.add(scan)
     db.commit()
     db.refresh(scan)
 
-    total_steps = 1 + len(registry.get_for_mode("code"))
-    progress_store.init(scan.id, session_hash, total_steps=total_steps, stage="Queued...")
+    if settings.worker_mode == "queue":
+        job = ScanJob(
+            scan_id=scan.id,
+            owner_session_hash=session_hash,
+            mode="github",
+            target_url=canonical,
+            status="queued",
+        )
+        db.add(job)
+        db.commit()
+        return {"scan_id": scan.id, "status": "queued", "total_steps": total_steps}
+
+    progress_store.init(scan.id, session_hash, total_steps=total_steps, stage="Queued...", db=db)
 
     worker = threading.Thread(
         target=_run_github_scan_worker,
