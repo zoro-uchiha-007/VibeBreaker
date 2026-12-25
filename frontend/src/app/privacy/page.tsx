@@ -23,8 +23,19 @@ export default function PrivacyPage() {
       </section>
 
       <div className="space-y-4 rounded-xl border border-borderSubtle bg-panel p-6 text-sm leading-relaxed text-slate-200">
+        <section className="rounded-lg border border-amber-400/35 bg-amber-500/10 p-3.5 text-amber-100">
+          <h2 className="font-display text-sm font-semibold text-amber-200">Demo mode notice</h2>
+          <p className="mt-1 text-xs leading-relaxed text-amber-100/90">
+            When running in hosted demo mode (<code className="font-mono">NEXT_PUBLIC_DEMO_MODE=true</code>),
+            there is <strong>no backend, database, or file upload</strong>. You are viewing static sample scan
+            reports generated from the bundled <code className="font-mono">demo-app/vulnerable</code> and{" "}
+            <code className="font-mono">demo-app/fixed</code> apps. Any findings you dismiss in the demo are stored
+            only in your browser&apos;s <code className="font-mono">localStorage</code> and never leave your device.
+          </p>
+        </section>
+
         <section className="space-y-1.5">
-          <h2 className="font-display text-base font-semibold text-slate-50">1. What is uploaded</h2>
+          <h2 className="font-display text-base font-semibold text-slate-50">1. What is uploaded (local / self-hosted mode)</h2>
           <p className="text-slate-300">
             When you upload a ZIP or folder, or submit a public GitHub URL, VibeBreaker places a temporary copy
             in an isolated directory solely to run static analysis (Gitleaks, OSV-Scanner, and Semgrep). Your code

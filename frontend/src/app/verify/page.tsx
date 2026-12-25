@@ -16,7 +16,7 @@ import {
   ExternalLink,
   ChevronDown,
 } from "lucide-react";
-import { checkVerificationApi, fetchVerifications, startVerificationApi } from "@/lib/api";
+import { IS_DEMO_MODE, checkVerificationApi, fetchVerifications, startVerificationApi } from "@/lib/api";
 import type { DomainVerification } from "@/lib/types";
 
 const FREE_HOST_SUFFIXES = [
@@ -164,8 +164,16 @@ export default function VerifyDomainPage() {
 
       <form
         onSubmit={handleStart}
-        className="space-y-4 rounded-xl border border-borderSubtle bg-panel p-5 sm:p-6"
+        className={`space-y-4 rounded-xl border border-borderSubtle bg-panel p-5 sm:p-6 ${
+          IS_DEMO_MODE ? "opacity-60" : ""
+        }`}
       >
+        {IS_DEMO_MODE && (
+          <div className="rounded-lg border border-amber-400/40 bg-amber-500/10 p-3 text-xs text-amber-100">
+            Domain verification and live URL scanning are disabled in demo mode. Run VibeBreaker locally to
+            verify and scan your own domain.
+          </div>
+        )}
         <div className="grid gap-4 md:grid-cols-3">
           <div className="md:col-span-2">
             <label htmlFor="verify-domain" className="mb-1.5 block text-xs font-medium text-slate-200">
@@ -215,7 +223,7 @@ export default function VerifyDomainPage() {
 
         <button
           type="submit"
-          disabled={starting || !domain.trim()}
+          disabled={IS_DEMO_MODE || starting || !domain.trim()}
           className="inline-flex items-center gap-2 rounded-lg bg-lime-400 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-lime-300 disabled:opacity-50"
         >
           {starting ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" /> : <ShieldCheck className="h-4 w-4" />}

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, FileArchive, Github, Globe, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { CoverageBadges } from "@/components/CoverageBadges";
 import {
+  IS_DEMO_MODE,
   deleteMyHistoryApi,
   fetchScanProgress,
   fetchScans,
@@ -98,7 +99,7 @@ export default function ScansHistoryPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {scans.length > 0 && (
+          {!IS_DEMO_MODE && scans.length > 0 && (
             <button
               type="button"
               disabled={deleting}
@@ -113,7 +114,7 @@ export default function ScansHistoryPage() {
             href="/"
             className="rounded-md bg-lime-400 px-3.5 py-1.5 text-sm font-semibold text-slate-950 transition hover:bg-lime-300"
           >
-            New Scan
+            {IS_DEMO_MODE ? "Demo Home" : "New Scan"}
           </Link>
         </div>
       </div>
@@ -186,33 +187,34 @@ export default function ScansHistoryPage() {
                 </Link>
 
                 <div className="flex shrink-0 items-center gap-3">
-                  {scan.mode === "github" || scan.mode === "live" ? (
-                    <button
-                      type="button"
-                      disabled={rescanId !== null}
-                      onClick={() => handleRescan(scan)}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-lime-400/45 bg-lime-400/10 px-2.5 py-1.5 text-xs font-medium text-lime-200 transition hover:bg-lime-400/20 disabled:opacity-50"
-                    >
-                      {rescanId === scan.id ? (
-                        <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden="true" />
-                      ) : (
-                        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
-                      {rescanId === scan.id
-                        ? rescanPct !== null
-                          ? `${rescanPct}%`
-                          : "Scanning..."
-                        : "Rescan"}
-                    </button>
-                  ) : (
-                    <Link
-                      href="/"
-                      title="Uploaded files are deleted immediately after scanning; re-upload to scan again."
-                      className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-[#0A0E14] px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-lime-400/40 hover:text-lime-200"
-                    >
-                      Re-upload
-                    </Link>
-                  )}
+                  {!IS_DEMO_MODE &&
+                    (scan.mode === "github" || scan.mode === "live" ? (
+                      <button
+                        type="button"
+                        disabled={rescanId !== null}
+                        onClick={() => handleRescan(scan)}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-lime-400/45 bg-lime-400/10 px-2.5 py-1.5 text-xs font-medium text-lime-200 transition hover:bg-lime-400/20 disabled:opacity-50"
+                      >
+                        {rescanId === scan.id ? (
+                          <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden="true" />
+                        ) : (
+                          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        {rescanId === scan.id
+                          ? rescanPct !== null
+                            ? `${rescanPct}%`
+                            : "Scanning..."
+                          : "Rescan"}
+                      </button>
+                    ) : (
+                      <Link
+                        href="/"
+                        title="Uploaded files are deleted immediately after scanning; re-upload to scan again."
+                        className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-[#0A0E14] px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-lime-400/40 hover:text-lime-200"
+                      >
+                        Re-upload
+                      </Link>
+                    ))}
 
                   <Link href={`/scans/${scan.id}`} className="flex items-center gap-3">
                     <div className="text-right">

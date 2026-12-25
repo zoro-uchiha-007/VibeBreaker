@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ShieldAlert, History, PlusCircle, Lock } from "lucide-react";
+import { ShieldAlert, History, PlusCircle, Lock, Info } from "lucide-react";
+import { DEMO_BANNER_TEXT, IS_DEMO_MODE } from "@/lib/demo";
 
 export function Header() {
   const pathname = usePathname();
@@ -62,14 +63,31 @@ export function Header() {
         </div>
 
         <span
-          title="Bound to 127.0.0.1 with private per-browser session cookies. Do not deploy publicly without full authentication."
+          title={
+            IS_DEMO_MODE
+              ? DEMO_BANNER_TEXT
+              : "Bound to 127.0.0.1 with private per-browser session cookies. Do not deploy publicly without full authentication."
+          }
           className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-700 bg-panel px-2.5 py-1 font-mono text-[11px] text-slate-300"
         >
           <Lock className="h-3 w-3 text-lime-400" aria-hidden="true" />
-          <span className="hidden sm:inline">Localhost only · Private</span>
-          <span className="sm:hidden">Local</span>
+          <span className="hidden sm:inline">
+            {IS_DEMO_MODE ? "Demo mode · Sample data" : "Localhost only · Private"}
+          </span>
+          <span className="sm:hidden">{IS_DEMO_MODE ? "Demo" : "Local"}</span>
         </span>
       </div>
+      {IS_DEMO_MODE && (
+        <div
+          role="status"
+          className="border-t border-amber-400/35 bg-amber-500/15 px-3 py-2 text-center text-xs font-medium text-amber-100 sm:text-sm"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <Info className="h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
+            {DEMO_BANNER_TEXT}
+          </span>
+        </div>
+      )}
     </header>
   );
 }

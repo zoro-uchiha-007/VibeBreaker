@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import {
+  IS_DEMO_MODE,
   fetchHealth,
   fetchScanProgress,
   startGithubScanAsync,
@@ -320,7 +321,7 @@ export default function HomePage() {
       <section className="space-y-3">
         <div className="inline-flex items-center gap-2 rounded-full border border-lime-400/30 bg-lime-400/10 px-3 py-1 font-mono text-[11px] font-medium uppercase tracking-wider text-lime-300">
           <Shield className="h-3 w-3" aria-hidden="true" />
-          Static-Only · Localhost · Zero Execution
+          {IS_DEMO_MODE ? "Static Demo · No Backend Connected" : "Static-Only · Localhost · Zero Execution"}
         </div>
         <h1 className="font-display text-3xl font-bold tracking-tight text-slate-50 sm:text-5xl">
           Break your vibe-coded app{" "}
@@ -330,10 +331,44 @@ export default function HomePage() {
           Scan source code with Gitleaks, OSV-Scanner, and local Semgrep rules. Uploads are never
           executed, secrets are masked, and every temporary copy is deleted immediately after scanning.
         </p>
+
+        {IS_DEMO_MODE && (
+          <div className="flex flex-wrap gap-3 pt-2">
+            <Link
+              href="/scans/demo-vulnerable"
+              className="inline-flex items-center gap-2 rounded-lg bg-lime-400 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-lime-300"
+            >
+              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+              View Vulnerable Demo Report
+            </Link>
+            <Link
+              href="/scans/demo-fixed"
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-600 bg-panelElevated px-4 py-2.5 text-sm font-medium text-slate-100 transition hover:border-lime-400/50 hover:text-lime-200"
+            >
+              View Fixed Demo Report
+            </Link>
+            <Link
+              href="/scans"
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-[#0A0E14] px-4 py-2.5 text-sm font-medium text-slate-300 transition hover:border-lime-400/40 hover:text-lime-200"
+            >
+              Compare Both in History
+            </Link>
+          </div>
+        )}
       </section>
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <div className="rounded-xl border border-borderSubtle bg-panel p-5 sm:p-6 lg:col-span-2">
+        <div
+          className={`rounded-xl border border-borderSubtle bg-panel p-5 sm:p-6 lg:col-span-2 ${
+            IS_DEMO_MODE ? "opacity-60" : ""
+          }`}
+        >
+          {IS_DEMO_MODE && (
+            <div className="mb-4 rounded-lg border border-amber-400/40 bg-amber-500/10 p-3 text-xs text-amber-100">
+              Upload, GitHub, and Live URL scanning are disabled in this frontend-only demo. Run VibeBreaker
+              locally with Docker Compose or Python to scan your own code.
+            </div>
+          )}
           <div
             role="tablist"
             aria-label="Scan mode"
@@ -513,7 +548,7 @@ export default function HomePage() {
 
               <button
                 type="submit"
-                disabled={submitting || (!selectedZip && !folderSummary)}
+                disabled={IS_DEMO_MODE || submitting || (!selectedZip && !folderSummary)}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-lime-400 px-4 py-3 text-sm font-semibold text-slate-950 transition hover:bg-lime-300 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {submitting ? (
@@ -565,7 +600,7 @@ export default function HomePage() {
               </div>
               <button
                 type="submit"
-                disabled={submitting || !repoUrl.trim()}
+                disabled={IS_DEMO_MODE || submitting || !repoUrl.trim()}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-lime-400 px-4 py-3 text-sm font-semibold text-slate-950 transition hover:bg-lime-300 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {submitting ? (
@@ -641,7 +676,7 @@ export default function HomePage() {
               </div>
               <button
                 type="submit"
-                disabled={submitting || !liveUrl.trim()}
+                disabled={IS_DEMO_MODE || submitting || !liveUrl.trim()}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-lime-400 px-4 py-3 text-sm font-semibold text-slate-950 transition hover:bg-lime-300 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {submitting ? (

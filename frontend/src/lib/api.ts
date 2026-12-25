@@ -1,3 +1,11 @@
+import {
+  IS_DEMO_MODE,
+  demoCompareScans,
+  demoDismissFindings,
+  demoRestoreFinding,
+  getDemoScanDetail,
+  getDemoScans,
+} from "./demo";
 import type {
   CoverageMap,
   DomainVerification,
@@ -7,6 +15,8 @@ import type {
   ScanSummary,
   VerifyCheckResult,
 } from "./types";
+
+export { IS_DEMO_MODE };
 
 export function hasIncompleteCoverage(cov: CoverageMap | null | undefined): boolean {
   if (!cov) return true;
@@ -70,24 +80,45 @@ export function scoreTone(score: number | null, coverage: CoverageMap | null | u
 }
 
 export async function fetchHealth(): Promise<HealthInfo> {
+  if (IS_DEMO_MODE) {
+    return {
+      status: "demo",
+      app: "VibeBreaker",
+      bind_host: "static-demo",
+      database: {
+        engine: "static-json",
+        note: "Demo mode uses static sample reports generated from demo-app/. No backend or database is connected.",
+        postgresql_tested: false,
+      },
+      tools: {
+        gitleaks: true,
+        "osv-scanner": true,
+        semgrep: true,
+      },
+      single_user_localhost_only: false,
+    };
+  }
   const res = await fetch("/api/health", { cache: "no-store" });
   if (!res.ok) throw new Error("Scanner backend is unreachable.");
   return res.json();
 }
 
 export async function fetchScans(): Promise<ScanSummary[]> {
+  if (IS_DEMO_MODE) return getDemoScans();
   const res = await fetch("/api/scans", { cache: "no-store" });
   if (!res.ok) throw new Error("Failed to load scan history.");
   return res.json();
 }
 
 export async function fetchScanDetail(id: string): Promise<ScanDetail> {
+  if (IS_DEMO_MODE) return getDemoScanDetail(id);
   const res = await fetch(`/api/scans/${encodeURIComponent(id)}`, { cache: "no-store" });
   if (!res.ok) throw new Error("Scan report not found.");
   return res.json();
 }
 
 export async function uploadZipScan(file: File): Promise<ScanDetail> {
+  if (IS_DEMO_MODE) throw new Error("Demo mode cannot scan uploads. Run VibeBreaker locally to scan your own code.");
   const form = new FormData();
   form.append("file", file);
   const res = await fetch("/api/scans/code", { method: "POST", body: form });
@@ -102,6 +133,7 @@ export async function uploadFolderScan(
   entries: { file: File; relativePath: string }[],
   folderName: string
 ): Promise<ScanDetail> {
+  if (IS_DEMO_MODE) throw new Error("Demo mode cannot scan uploads. Run VibeBreaker locally to scan your own code.");
   const form = new FormData();
   form.append("folder_name", folderName);
   form.append("paths", JSON.stringify(entries.map((e) => e.relativePath)));
@@ -127,6 +159,7 @@ export interface ScanProgressState {
 }
 
 export async function startGithubScanAsync(repoUrl: string): Promise<{ scan_id: string; status: string; total_steps: number }> {
+  if (IS_DEMO_MODE) throw new Error("Demo mode cannot clone repositories. Run VibeBreaker locally to scan your own code.");
   const res = await fetch("/api/scans/github/start", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -140,6 +173,7 @@ export async function startGithubScanAsync(repoUrl: string): Promise<{ scan_id: 
 }
 
 export async function fetchScanProgress(scanId: string): Promise<ScanProgressState> {
+  if (IS_DEMO_MODE) throw new Error("Not available in demo mode.");
   const res = await fetch(`/api/scans/${encodeURIComponent(scanId)}/progress`, { cache: "no-store" });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: `Failed to fetch progress (HTTP ${res.status}).` }));
@@ -149,6 +183,7 @@ export async function fetchScanProgress(scanId: string): Promise<ScanProgressSta
 }
 
 export async function submitGithubScan(repoUrl: string): Promise<ScanDetail> {
+  if (IS_DEMO_MODE) throw new Error("Demo mode cannot clone repositories. Run VibeBreaker locally to scan your own code.");
   const res = await fetch("/api/scans/github", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -166,6 +201,7 @@ export async function dismissFindingApi(
   findingId: string,
   reason: string
 ): Promise<ScanDetail> {
+  if (IS_DEMO_MODE) return demoDismissFindings(scanId, [findingId], reason);
   const res = await fetch(
     `/api/scans/${encodeURIComponent(scanId)}/findings/${encodeURIComponent(findingId)}/dismiss`,
     {
@@ -186,6 +222,7 @@ export async function dismissFindingsBulkApi(
   findingIds: string[],
   reason: string
 ): Promise<ScanDetail> {
+  if (IS_DEMO_MODE) return demoDismissFindings(scanId, findingIds, reason);
   const res = await fetch(
     `/api/scans/${encodeURIComponent(scanId)}/findings/dismiss-bulk`,
     {
@@ -202,6 +239,7 @@ export async function dismissFindingsBulkApi(
 }
 
 export async function compareScansApi(currentId: string, previousId: string): Promise<ScanDiff> {
+  if (IS_DEMO_MODE) return demoCompareScans(currentId, previousId);
   const res = await fetch(
     `/api/scans/${encodeURIComponent(currentId)}/compare?previous_id=${encodeURIComponent(previousId)}`,
     { cache: "no-store" }
@@ -214,6 +252,7 @@ export async function compareScansApi(currentId: string, previousId: string): Pr
 }
 
 export async function restoreFindingApi(scanId: string, findingId: string): Promise<ScanDetail> {
+  if (IS_DEMO_MODE) return demoRestoreFinding(scanId, findingId);
   const res = await fetch(
     `/api/scans/${encodeURIComponent(scanId)}/findings/${encodeURIComponent(findingId)}/restore`,
     { method: "POST" }
@@ -226,6 +265,7 @@ export async function restoreFindingApi(scanId: string, findingId: string): Prom
 }
 
 export async function deleteMyHistoryApi(): Promise<{ deleted_scans: number }> {
+  if (IS_DEMO_MODE) throw new Error("Demo sample reports cannot be deleted.");
   const res = await fetch("/api/scans", { method: "DELETE" });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: "Failed to delete history." }));
@@ -235,6 +275,7 @@ export async function deleteMyHistoryApi(): Promise<{ deleted_scans: number }> {
 }
 
 export async function submitLiveScan(url: string): Promise<ScanDetail> {
+  if (IS_DEMO_MODE) throw new Error("Demo mode cannot run live scans. Run VibeBreaker locally to scan your own code.");
   const res = await fetch("/api/scans/live", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -248,6 +289,7 @@ export async function submitLiveScan(url: string): Promise<ScanDetail> {
 }
 
 export async function fetchVerifications(): Promise<DomainVerification[]> {
+  if (IS_DEMO_MODE) return [];
   const res = await fetch("/api/verify", { cache: "no-store" });
   if (!res.ok) throw new Error("Failed to load domain verifications.");
   return res.json();
@@ -257,6 +299,7 @@ export async function startVerificationApi(
   domain: string,
   method: "dns_txt" | "well_known"
 ): Promise<DomainVerification> {
+  if (IS_DEMO_MODE) throw new Error("Domain verification is disabled in demo mode.");
   const res = await fetch("/api/verify/start", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -270,6 +313,7 @@ export async function startVerificationApi(
 }
 
 export async function checkVerificationApi(id: string): Promise<VerifyCheckResult> {
+  if (IS_DEMO_MODE) throw new Error("Domain verification is disabled in demo mode.");
   const res = await fetch(`/api/verify/${encodeURIComponent(id)}/check`, { method: "POST" });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: "Verification check failed." }));
