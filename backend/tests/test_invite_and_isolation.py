@@ -83,6 +83,8 @@ def test_sandbox_fail_closed_never_falls_back_to_host(monkeypatch):
 
 def test_zip_folder_github_all_enqueue_when_worker_mode_queue(monkeypatch):
     monkeypatch.setattr(settings, "worker_mode", "queue")
+    monkeypatch.setattr(settings, "sandbox_enabled", True)
+    monkeypatch.setattr(settings, "sandbox_required", True)
     with TestClient(app) as client:
         # 1. ZIP enqueue
         z = _make_zip({"index.js": "console.log('hi');\n"})
@@ -142,6 +144,8 @@ def test_escape_upload_folder_and_size_limit_blocked(monkeypatch):
 
 def test_cross_session_isolation_for_queued_scan(monkeypatch):
     monkeypatch.setattr(settings, "worker_mode", "queue")
+    monkeypatch.setattr(settings, "sandbox_enabled", True)
+    monkeypatch.setattr(settings, "sandbox_required", True)
     with TestClient(app) as client_a, TestClient(app) as client_b:
         r_a = client_a.post(
             "/api/scans/github/start",
