@@ -57,14 +57,42 @@ def test_recover_stuck_job_marks_failed_and_deletes_payload():
         db.close()
 
 
-def test_sweep_orphan_temp_dirs_removes_stale_only():
+def test_sweep_orphan_temp_dirs_removes_stale_only_and_protects_queued_jobs():
     stale_dir = make_scan_temp_dir("vb_old_")
     fresh_dir = make_scan_temp_dir("vb_new_")
+    queued_dir = make_scan_temp_dir("vb_queued_")
+    queued_src = queued_dir / "src"
+    queued_src.mkdir(parents=True, exist_ok=True)
+    (queued_src / "index.js").write_text("console.log(1);", encoding="utf-8")
+
     old_ts = time.time() - 7200
     os.utime(stale_dir, (old_ts, old_ts))
+    os.utime(queued_dir, (old_ts, old_ts))
 
-    removed = sweep_orphan_temp_dirs(max_age_seconds=1800)
-    assert removed >= 1
-    assert not stale_dir.exists()
-    assert fresh_dir.exists()
-    fresh_dir.rmdir()
+    db = db_mod.SessionLocal()
+    try:
+        scan = Scan(owner_session_hash="c" * 64, mode="zip", target_label="queued-old.zip", status="queued")
+        db.add(scan)
+        db.commit()
+        db.refresh(scan)
+        job = ScanJob(
+            scan_id=scan.id,
+            owner_session_hash="c" * 64,
+            mode="zip",
+            payload_path=str(queued_src),
+            status="queued",
+        )
+        db.add(job)
+        db.commit()
+
+        removed = sweep_orphan_temp_dirs(db=db, max_age_seconds=1800)
+        assert removed >= 1
+        assert not stale_dir.exists()
+        assert fresh_dir.exists()
+        assert queued_dir.exists(), "Sweep deleted upload directory for a queued job!"
+    finally:
+        db.close()
+        fresh_dir.rmdir()
+        (queued_src / "index.js").unlink(missing_ok=True)
+        queued_src.rmdir()
+        queued_dir.rmdir()

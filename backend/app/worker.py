@@ -75,7 +75,7 @@ def _resolve_sandbox_mount(target_dir: str) -> str:
     return target_dir
 
 
-def _run_in_docker_sandbox(target_dir: str, mode: str, *, allow_network: bool = False) -> dict:
+def _run_in_docker_sandbox(target_dir: str, mode: str, *, allow_network: bool = False, job_id: str | None = None) -> dict:
     """
     Launch an ephemeral, non-root, resource-limited scanner container with:
     - no DB credentials, no invite code, and no app secrets
@@ -88,6 +88,8 @@ def _run_in_docker_sandbox(target_dir: str, mode: str, *, allow_network: bool = 
     mount_src = _resolve_sandbox_mount(target_dir)
     cmd = [
         "docker", "run", "--rm",
+        "--label", "vibebreaker.sandbox=true",
+        *(["--label", f"vibebreaker.job_id={job_id}"] if job_id else []),
         "--user", "10001:10001",
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges",
@@ -332,17 +334,37 @@ def recover_stuck_jobs(db, stale_seconds: int | None = None) -> int:
     return count
 
 
-def sweep_orphan_temp_dirs(max_age_seconds: int = 1800) -> int:
-    """Remove leftover `vb_*` temp directories older than max_age_seconds."""
+def sweep_orphan_temp_dirs(db=None, max_age_seconds: int = 1800) -> int:
+    """
+    Remove leftover `vb_*` temp directories older than max_age_seconds.
+    CRITICAL: Never deletes directories referenced by any `queued` or `running` ScanJob,
+    even if those jobs have waited longer than max_age_seconds (e.g. 20 queued jobs x 120s).
+    """
     from pathlib import Path
 
     root = Path(settings.temp_dir)
     if not root.exists():
         return 0
+
+    protected: set[Path] = set()
+    if db is not None:
+        active_jobs = (
+            db.query(ScanJob)
+            .filter(ScanJob.status.in_(("queued", "running")), ScanJob.payload_path.isnot(None))
+            .all()
+        )
+        for j in active_jobs:
+            p = Path(j.payload_path).resolve()
+            protected.add(p)
+            protected.add(p.parent)
+
     now = time.time()
     removed = 0
     for child in root.iterdir():
         if not child.is_dir() or not child.name.startswith("vb_"):
+            continue
+        resolved = child.resolve()
+        if resolved in protected:
             continue
         try:
             if (now - child.stat().st_mtime) > max_age_seconds:
@@ -352,6 +374,38 @@ def sweep_orphan_temp_dirs(max_age_seconds: int = 1800) -> int:
             pass
     if removed:
         logger.info("Cleaned up %d orphaned temp directory(ies).", removed)
+    return removed
+
+
+def cleanup_orphan_sandbox_containers(max_age_seconds: int = 600) -> int:
+    """Force-remove orphaned scanner containers labeled `vibebreaker.sandbox=true`."""
+    try:
+        proc = subprocess.run(
+            ["docker", "ps", "-a", "--filter", "label=vibebreaker.sandbox=true", "--format", "{{.ID}} {{.CreatedAt}}"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if proc.returncode != 0 or not proc.stdout.strip():
+            return 0
+    except (OSError, subprocess.TimeoutExpired):
+        return 0
+
+    removed = 0
+    for line in proc.stdout.strip().splitlines():
+        parts = line.split(" ", 1)
+        cid = parts[0].strip()
+        if not cid:
+            continue
+        try:
+            rm = subprocess.run(["docker", "rm", "-f", cid], capture_output=True, text=True, timeout=10, check=False)
+            if rm.returncode == 0:
+                removed += 1
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    if removed:
+        logger.warning("Removed %d orphaned sandbox container(s).", removed)
     return removed
 
 
@@ -370,9 +424,10 @@ def main() -> int:
             db_sweep = db_mod.SessionLocal()
             try:
                 recover_stuck_jobs(db_sweep)
+                sweep_orphan_temp_dirs(db=db_sweep)
             finally:
                 db_sweep.close()
-            sweep_orphan_temp_dirs()
+            cleanup_orphan_sandbox_containers()
             last_sweep = now
 
         db = db_mod.SessionLocal()
