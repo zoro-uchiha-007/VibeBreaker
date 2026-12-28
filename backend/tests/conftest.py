@@ -46,11 +46,16 @@ def isolate_test_database(tmp_path_factory):
     test_temp_dir.mkdir(parents=True, exist_ok=True)
     settings.temp_dir = str(test_temp_dir)
 
+    import os
+    pg_test_url = os.environ.get("VIBEBREAKER_TEST_DATABASE_URL", "").strip()
     temp_db_path = tmp_path_factory.mktemp("vb_test_db") / "test_vibebreaker.db"
-    test_engine = create_engine(
-        f"sqlite:///{temp_db_path.as_posix()}",
-        connect_args={"check_same_thread": False},
-    )
+    if pg_test_url:
+        test_engine = create_engine(pg_test_url, pool_pre_ping=True)
+    else:
+        test_engine = create_engine(
+            f"sqlite:///{temp_db_path.as_posix()}",
+            connect_args={"check_same_thread": False},
+        )
     TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
 
     orig_engine = db_mod.engine

@@ -295,6 +295,66 @@ def _process_job(job_id: str, worker_id: str) -> None:
         db.close()
 
 
+def recover_stuck_jobs(db, stale_seconds: int | None = None) -> int:
+    """
+    Fail jobs stuck in 'running' past `stale_seconds` (e.g. after worker crash/OOM),
+    and delete any leftover uploaded payload directory.
+    """
+    from datetime import timedelta
+    from pathlib import Path
+
+    threshold = stale_seconds if stale_seconds is not None else max(300, settings.scan_timeout_seconds * 2)
+    cutoff = datetime.now(timezone.utc) - timedelta(seconds=threshold)
+    stuck = (
+        db.query(ScanJob)
+        .filter(ScanJob.status == "running", ScanJob.started_at < cutoff)
+        .all()
+    )
+    count = 0
+    for job in stuck:
+        if job.payload_path:
+            p = Path(job.payload_path)
+            cleanup_dir(p.parent if p.name == "src" else p)
+        job.status = "failed"
+        job.error_message = "Worker crashed or exceeded maximum scan duration; job recovered as failed."
+        job.finished_at = datetime.now(timezone.utc)
+        scan = db.query(Scan).filter(Scan.id == job.scan_id).first()
+        if scan and scan.status in ("queued", "running"):
+            scan.status = "failed"
+            scan.score = None
+            scan.error_message = job.error_message
+            scan.completed_at = datetime.now(timezone.utc)
+            progress_store.update(scan.id, stage="Scan failed (recovered)", status="failed", error_message=job.error_message, db=db)
+        count += 1
+    if count:
+        db.commit()
+        logger.warning("Recovered %d stuck scan job(s).", count)
+    return count
+
+
+def sweep_orphan_temp_dirs(max_age_seconds: int = 1800) -> int:
+    """Remove leftover `vb_*` temp directories older than max_age_seconds."""
+    from pathlib import Path
+
+    root = Path(settings.temp_dir)
+    if not root.exists():
+        return 0
+    now = time.time()
+    removed = 0
+    for child in root.iterdir():
+        if not child.is_dir() or not child.name.startswith("vb_"):
+            continue
+        try:
+            if (now - child.stat().st_mtime) > max_age_seconds:
+                cleanup_dir(child)
+                removed += 1
+        except OSError:
+            pass
+    if removed:
+        logger.info("Cleaned up %d orphaned temp directory(ies).", removed)
+    return removed
+
+
 def main() -> int:
     signal.signal(signal.SIGINT, _handle_stop)
     signal.signal(signal.SIGTERM, _handle_stop)
@@ -303,7 +363,18 @@ def main() -> int:
     worker_id = f"{socket.gethostname()}-{os.getpid()}"
     logger.info("VibeBreaker worker started (id=%s, sandbox=%s)", worker_id, settings.sandbox_enabled)
 
+    last_sweep = 0.0
     while not _stop:
+        now = time.time()
+        if now - last_sweep >= 60.0:
+            db_sweep = db_mod.SessionLocal()
+            try:
+                recover_stuck_jobs(db_sweep)
+            finally:
+                db_sweep.close()
+            sweep_orphan_temp_dirs()
+            last_sweep = now
+
         db = db_mod.SessionLocal()
         try:
             job = _claim_next_job(db, worker_id)
