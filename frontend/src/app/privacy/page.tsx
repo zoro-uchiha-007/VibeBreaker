@@ -49,8 +49,11 @@ export default function PrivacyPage() {
           <p className="text-slate-300">
             We store only the scan report (score, check coverage, masked finding snippets, and file/line locations)
             plus a <strong>SHA-256 hash</strong> of your random <code className="font-mono text-slate-100">HttpOnly</code>{" "}
-            browser session cookie so nobody else can view your scans. Raw secrets are masked before storage, API
-            responses, AI fix prompts, and logs. We do <strong>not</strong> require an account or email address.
+            browser session cookie (<code className="font-mono text-slate-100">vb_session</code>) so nobody else can
+            view your scans. On invite-only deployments, a SHA-256 hash of the invite token is also stored in an{" "}
+            <code className="font-mono text-slate-100">HttpOnly</code> cookie (<code className="font-mono text-slate-100">vb_invite</code>).
+            Raw secrets and invite codes are masked/redacted before storage, API responses, AI fix prompts, and logs.
+            We do <strong>not</strong> require an account or email address.
           </p>
         </section>
 

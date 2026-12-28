@@ -53,9 +53,10 @@ export default function TermsPage() {
         <section className="space-y-1.5">
           <h2 className="font-display text-base font-semibold text-slate-50">4. Fair use &amp; abuse prevention</h2>
           <p className="text-slate-300">
-            Requests are rate-limited per IP and per session, with upload size and queue limits enforced to protect
-            availability. Attempts to abuse the scanner, bypass SSRF protections, or scan unauthorized targets may
-            be blocked.
+            Requests are rate-limited per IP and per session, with upload size limits (25 MB ZIP / 100 MB extracted /
+            5,000 files) and queue limits enforced to protect availability. Attempts to abuse the scanner, bypass SSRF
+            protections, or scan unauthorized targets may be blocked. On invite-only instances, access requires a valid
+            invite code and new scans may be paused at any time.
           </p>
         </section>
       </div>
