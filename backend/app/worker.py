@@ -146,16 +146,18 @@ def _persist_sandbox_results(db, scan: Scan, payload: dict) -> None:
         for f in res.get("findings", []):
             all_findings.append(f)
 
-    score_items = [ScoreItem(check_id=f["check_id"], severity=f["severity"]) for f in all_findings]
-    score_result = calculate_score(score_items)
-    bd = score_result.to_dict()
-    bd["coverage"] = {
+    coverage = {
         "ran": [c["check_id"] for c in checks_ran if c["status"] == "ran"],
         "partial": [c["check_id"] for c in checks_ran if c["status"] == "partial"],
         "not_checked": [c["check_id"] for c in checks_skipped if c["status"] == "not_checked"],
         "not_run": [c["check_id"] for c in checks_skipped if c["status"] == "not_run"],
         "error": [c["check_id"] for c in checks_skipped if c["status"] == "error"],
     }
+    score_items = [
+        ScoreItem(check_id=f["check_id"], severity=f["severity"], confidence=f["confidence"])
+        for f in all_findings
+    ]
+    score, bd = calculate_score(score_items, coverage=coverage)
 
     for f in all_findings:
         db.add(Finding(
@@ -174,7 +176,7 @@ def _persist_sandbox_results(db, scan: Scan, payload: dict) -> None:
             metadata_json=f.get("metadata") or {},
         ))
     scan.status = "completed"
-    scan.score = score_result.score
+    scan.score = score
     scan.score_breakdown = bd
     scan.checks_ran = checks_ran
     scan.checks_skipped = checks_skipped
@@ -294,6 +296,7 @@ def _process_job(job_id: str, worker_id: str) -> None:
                 progress_store.update(scan.id, stage="Scan failed", status="failed", error_message=str(exc)[:500], db=db)
             db.commit()
     finally:
+        cleanup_dir(temp_root)
         db.close()
 
 
