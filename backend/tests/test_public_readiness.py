@@ -73,6 +73,8 @@ def test_persistent_progress_and_queue_limit(monkeypatch):
 
 def test_https_security_headers_and_secure_cookie(monkeypatch):
     monkeypatch.setattr(settings, "public_mode", True)
+    monkeypatch.setattr(settings, "sandbox_enabled", True)
+    monkeypatch.setattr(settings, "sandbox_required", True)
     monkeypatch.setattr(settings, "cookie_secure", True)
     monkeypatch.setattr(settings, "cookie_domain", ".example.com")
     monkeypatch.setattr(settings, "cors_origins", ["https://app.example.com"])

@@ -100,3 +100,18 @@ def isolate_test_database(tmp_path_factory):
         assert real_digest_after == real_digest_before, (
             "Test suite modified the real development database (backend/vibebreaker.db)!"
         )
+
+
+@pytest.fixture(autouse=True)
+def clear_rate_limits_between_tests():
+    """Keep tests isolated from each other's sliding-window rate-limit hits (especially on fast CI)."""
+    from app.db.models import RateLimitHit
+
+    db = db_mod.SessionLocal()
+    try:
+        db.query(RateLimitHit).delete()
+        db.commit()
+    except Exception:
+        db.rollback()
+    finally:
+        db.close()
