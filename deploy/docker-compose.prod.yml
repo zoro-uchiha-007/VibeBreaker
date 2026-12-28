@@ -1,0 +1,101 @@
+# Production Docker Compose for a single Linux VPS with Caddy HTTPS.
+#
+# SECURITY NOTE:
+# - NO Docker socket (/var/run/docker.sock) is mounted into ANY container.
+# - The scan worker runs on the host under a dedicated unprivileged `vb-worker`
+#   account using Rootless Docker / Rootless Podman (see deploy/DEPLOYMENT.md).
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      VIBEBREAKER_DOMAIN: ${VIBEBREAKER_DOMAIN:?Set VIBEBREAKER_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+      - frontend
+    security_opt:
+      - no-new-privileges:true
+    cpus: "0.5"
+    mem_limit: 256m
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: vibebreaker
+      POSTGRES_USER: vibebreaker
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vibebreaker"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    security_opt:
+      - no-new-privileges:true
+    cpus: "1.0"
+    mem_limit: 512m
+
+  backend:
+    build:
+      context: ../backend
+    restart: unless-stopped
+    environment:
+      VIBEBREAKER_DATABASE_URL: postgresql://vibebreaker:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/vibebreaker
+      VIBEBREAKER_BIND_HOST: 0.0.0.0
+      VIBEBREAKER_PUBLIC_MODE: "true"
+      VIBEBREAKER_COOKIE_SECURE: "true"
+      VIBEBREAKER_CORS_ORIGINS: ${VIBEBREAKER_CORS_ORIGINS:?Set VIBEBREAKER_CORS_ORIGINS}
+      VIBEBREAKER_REQUIRE_INVITE: "true"
+      VIBEBREAKER_INVITE_CODE: ${VIBEBREAKER_INVITE_CODE:?Set VIBEBREAKER_INVITE_CODE}
+      VIBEBREAKER_SCANS_ENABLED: ${VIBEBREAKER_SCANS_ENABLED:-true}
+      VIBEBREAKER_WORKER_MODE: queue
+      VIBEBREAKER_SANDBOX_ENABLED: "true"
+      VIBEBREAKER_SANDBOX_REQUIRED: "true"
+      VIBEBREAKER_MAX_ZIP_BYTES: "26214400"
+      VIBEBREAKER_MAX_EXTRACTED_BYTES: "104857600"
+      VIBEBREAKER_MAX_EXTRACTED_FILES: "5000"
+      VIBEBREAKER_MAX_QUEUED_JOBS: "20"
+      VIBEBREAKER_TEMP_DIR: /shared_uploads
+      VIBEBREAKER_SHARED_UPLOADS_DIR: /shared_uploads
+    volumes:
+      - /var/lib/vibebreaker/uploads:/shared_uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cpus: "1.0"
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+
+  frontend:
+    build:
+      context: ../frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    security_opt:
+      - no-new-privileges:true
+    cpus: "0.5"
+    mem_limit: 512m
+
+volumes:
+  caddy_data:
+  caddy_config:
+  pgdata:

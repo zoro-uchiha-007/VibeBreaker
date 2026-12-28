@@ -1,0 +1,32 @@
+{$VIBEBREAKER_DOMAIN} {
+    encode gzip
+
+    request_body {
+        max_size 26MB
+    }
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+
+    handle /api/* {
+        reverse_proxy backend:8000 {
+            header_up X-Forwarded-Proto https
+        }
+    }
+
+    handle {
+        reverse_proxy frontend:3000 {
+            header_up X-Forwarded-Proto https
+        }
+    }
+
+    log {
+        output stdout
+        format json
+    }
+}
