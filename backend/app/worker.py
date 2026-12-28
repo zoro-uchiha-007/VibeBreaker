@@ -207,7 +207,8 @@ def _process_job(job_id: str, worker_id: str) -> None:
 
         if job.mode == "zip":
             from pathlib import Path
-            payload_dir = Path(job.payload_path or "")
+            raw_payload = job.payload_path or ""
+            payload_dir = Path(_resolve_sandbox_mount(raw_payload)) if settings.sandbox_host_mount_dir else Path(raw_payload)
             temp_root = payload_dir.parent if payload_dir.name == "src" else payload_dir
             if not payload_dir.exists():
                 raise RuntimeError("Uploaded payload directory is missing or already deleted.")

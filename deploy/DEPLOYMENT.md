@@ -39,10 +39,11 @@ sudo ufw enable
 ## 4. Exact Deployment Steps (After Approval)
 
 ```bash
-# 1. Create unprivileged worker user & shared upload dir
-sudo useradd -m -s /bin/bash vb-worker
+# 1. Create unprivileged worker user matching container UID/GID 10001 & shared upload dir
+sudo groupadd -g 10001 vb-worker
+sudo useradd -u 10001 -g 10001 -m -s /bin/bash vb-worker
 sudo mkdir -p /var/lib/vibebreaker/uploads /var/backups/vibebreaker
-sudo chown vb-worker:vb-worker /var/lib/vibebreaker/uploads
+sudo chown -R 10001:10001 /var/lib/vibebreaker/uploads
 sudo chmod 700 /var/lib/vibebreaker/uploads /var/backups/vibebreaker
 
 # 2. Install Rootless Docker for vb-worker (https://docs.docker.com/engine/security/rootless/)
@@ -60,9 +61,16 @@ chmod 600 deploy/.env.prod
 # 5. Start Caddy + Postgres + Backend + Frontend
 docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.prod up -d --build
 
-# 6. Start worker.py via systemd under vb-worker (pointing to rootless DOCKER_HOST)
-#    and set VIBEBREAKER_DATABASE_URL, VIBEBREAKER_WORKER_MODE=queue,
-#    VIBEBREAKER_SANDBOX_ENABLED=true, VIBEBREAKER_SANDBOX_REQUIRED=true.
+# 6. Start worker.py via systemd under vb-worker (pointing to rootless DOCKER_HOST).
+#    db is published on 127.0.0.1:5432, so the host worker connects to:
+#      VIBEBREAKER_DATABASE_URL=postgresql://vibebreaker:<pw>@127.0.0.1:5432/vibebreaker
+#    And translates backend's in-container /shared_uploads paths to host paths via:
+#      VIBEBREAKER_SHARED_UPLOADS_DIR=/shared_uploads
+#      VIBEBREAKER_SANDBOX_HOST_MOUNT_DIR=/var/lib/vibebreaker/uploads
+#      VIBEBREAKER_TEMP_DIR=/var/lib/vibebreaker/uploads
+#      VIBEBREAKER_WORKER_MODE=queue
+#      VIBEBREAKER_SANDBOX_ENABLED=true
+#      VIBEBREAKER_SANDBOX_REQUIRED=true
 ```
 
 ## 5. Kill Switch (Pause New Scans Immediately)
