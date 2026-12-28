@@ -26,6 +26,7 @@ from app.core.logging_utils import install_log_redaction
 from app.core.progress import progress_store
 from app.core.registry import ScanContext
 from app.core.safe_archive import cleanup_dir, make_scan_temp_dir, safe_clone_github_repo
+from app.core.startup_checks import validate_startup_config
 from app.db import database as db_mod
 from app.db.models import Finding, Scan, ScanJob
 
@@ -297,6 +298,7 @@ def _process_job(job_id: str, worker_id: str) -> None:
 def main() -> int:
     signal.signal(signal.SIGINT, _handle_stop)
     signal.signal(signal.SIGTERM, _handle_stop)
+    validate_startup_config()
     db_mod.init_db()
     worker_id = f"{socket.gethostname()}-{os.getpid()}"
     logger.info("VibeBreaker worker started (id=%s, sandbox=%s)", worker_id, settings.sandbox_enabled)

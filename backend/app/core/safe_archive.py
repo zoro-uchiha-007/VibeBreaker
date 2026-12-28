@@ -76,7 +76,9 @@ def safe_extract_zip(zip_path: Path, dest_dir: Path) -> Path:
                 if stat.S_ISLNK(unix_mode):
                     raise UnsafeArchiveError(f"ZIP contains disallowed symlink: {info.filename}")
 
-                # Normalize & prevent zip-slip (path traversal)
+                # Normalize & prevent zip-slip (path traversal) and null bytes
+                if "\x00" in info.filename:
+                    raise UnsafeArchiveError(f"ZIP contains null byte in filename: {info.filename!r}")
                 member_name = info.filename.replace("\\", "/")
                 if member_name.startswith("/") or re.match(r"^[A-Za-z]:", member_name):
                     raise UnsafeArchiveError(f"ZIP contains absolute path: {info.filename}")

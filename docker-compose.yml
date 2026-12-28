@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_DB: vibebreaker
       POSTGRES_USER: vibebreaker
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local-only}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD in .env}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
@@ -23,9 +23,11 @@ services:
     build:
       context: ./backend
     environment:
-      VIBEBREAKER_DATABASE_URL: postgresql://vibebreaker:${POSTGRES_PASSWORD:-change-me-local-only}@db:5432/vibebreaker
+      VIBEBREAKER_DATABASE_URL: postgresql://vibebreaker:${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD in .env}@db:5432/vibebreaker
       VIBEBREAKER_BIND_HOST: 0.0.0.0
       VIBEBREAKER_WORKER_MODE: queue
+      VIBEBREAKER_SANDBOX_ENABLED: "true"
+      VIBEBREAKER_SANDBOX_REQUIRED: "true"
       VIBEBREAKER_PUBLIC_MODE: ${VIBEBREAKER_PUBLIC_MODE:-false}
       VIBEBREAKER_COOKIE_SECURE: ${VIBEBREAKER_COOKIE_SECURE:-false}
       VIBEBREAKER_COOKIE_DOMAIN: ${VIBEBREAKER_COOKIE_DOMAIN:-}
@@ -35,8 +37,8 @@ services:
       VIBEBREAKER_MAX_EXTRACTED_FILES: "5000"
       VIBEBREAKER_MAX_QUEUED_JOBS: "20"
       VIBEBREAKER_SCANS_ENABLED: ${VIBEBREAKER_SCANS_ENABLED:-true}
-      VIBEBREAKER_REQUIRE_INVITE: ${VIBEBREAKER_REQUIRE_INVITE:-false}
-      VIBEBREAKER_INVITE_CODE: ${VIBEBREAKER_INVITE_CODE:-}
+      VIBEBREAKER_REQUIRE_INVITE: ${VIBEBREAKER_REQUIRE_INVITE:-true}
+      VIBEBREAKER_INVITE_CODE: ${VIBEBREAKER_INVITE_CODE:?Set a strong VIBEBREAKER_INVITE_CODE in .env}
       VIBEBREAKER_TEMP_DIR: /shared_uploads
       VIBEBREAKER_SHARED_UPLOADS_DIR: /shared_uploads
     volumes:
@@ -56,15 +58,18 @@ services:
       timeout: 5s
       retries: 6
 
+  # NOTE: No Docker socket is mounted into this container!
+  # In production on a VPS, run worker.py under a dedicated unprivileged host user
+  # using Rootless Docker / Rootless Podman (or gVisor `runsc` runtime).
   worker:
     build:
       context: ./backend
     command: ["python", "-m", "app.worker"]
     environment:
-      VIBEBREAKER_DATABASE_URL: postgresql://vibebreaker:${POSTGRES_PASSWORD:-change-me-local-only}@db:5432/vibebreaker
+      VIBEBREAKER_DATABASE_URL: postgresql://vibebreaker:${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD in .env}@db:5432/vibebreaker
       VIBEBREAKER_WORKER_MODE: queue
-      VIBEBREAKER_SANDBOX_ENABLED: ${VIBEBREAKER_SANDBOX_ENABLED:-false}
-      VIBEBREAKER_SANDBOX_REQUIRED: ${VIBEBREAKER_SANDBOX_REQUIRED:-false}
+      VIBEBREAKER_SANDBOX_ENABLED: "true"
+      VIBEBREAKER_SANDBOX_REQUIRED: "true"
       VIBEBREAKER_SCAN_TIMEOUT_SECONDS: "120"
       VIBEBREAKER_TEMP_DIR: /shared_uploads
       VIBEBREAKER_SHARED_UPLOADS_DIR: /shared_uploads

@@ -14,6 +14,7 @@ from app.core.access import is_invite_required, set_invite_cookie, verify_invite
 from app.core.logging_utils import install_log_redaction
 from app.core.rate_limit import enforce_rate_limit
 from app.core.session import get_allowed_origins, is_https_request, purge_expired_scans
+from app.core.startup_checks import validate_startup_config
 from app.core.tools import find_tool
 from app.db import database as db_mod
 from app.models.schemas import HealthOut
@@ -24,6 +25,7 @@ install_log_redaction()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    validate_startup_config()
     db_mod.init_db()
     db = db_mod.SessionLocal()
     try:
