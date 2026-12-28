@@ -1,6 +1,9 @@
 # VibeBreaker — Single Linux VPS Production Deployment Runbook
 
 > **Status:** Preparation only. Nothing has been bought or deployed. Wait for explicit approval before provisioning a server.
+>
+> **Tested so far:** `alembic upgrade head` on empty PostgreSQL 16, `pg_dump`/restore roundtrip, API → queue → worker → isolated `vibebreaker-scanner:latest` (`--network=none`, UID `10001`, payload deletion in `finally`), and all 8 container isolation proofs (non-root, read-only root & `/workspace`, no DB drivers, no secrets, no network, `/tmp` disk cap, 64 MB OOM-kill, timeout kill).
+> **Not yet tested:** Full `deploy/docker-compose.prod.yml` with Caddy TLS and `systemd` host worker running under Rootless Docker on a real Linux VPS.
 
 ## 1. Monthly Cost Estimate
 

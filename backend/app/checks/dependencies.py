@@ -49,7 +49,7 @@ POPULAR_NPM_PACKAGES = {
 }
 
 POPULAR_PYPI_PACKAGES = {
-    "requests", "flask", "django", "fastapi", "uvicorn", "sqlalchemy", "pydantic",
+    "requests", "grequests", "flask", "django", "fastapi", "uvicorn", "sqlalchemy", "pydantic",
     "numpy", "pandas", "scipy", "pytest", "httpx", "boto3", "openai", "anthropic",
     "stripe", "cryptography", "pyjwt", "bcrypt", "pillow", "celery", "redis",
     "psycopg2", "python-dotenv", "beautifulsoup4", "scikit-learn", "torch",

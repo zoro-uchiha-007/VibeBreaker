@@ -29,3 +29,54 @@ rules:
           metavariable: $ROUTE
           regex: "(?i).*/(login|signin|signup|register|reset[-_]?password|forgot[-_]?password|otp|2fa|token|auth|chat|generate|ai|llm|prompt|completion).*"
       - pattern-not-regex: "(?si)(rateLimit|limiter|throttle|ratelimit|slowDown)"
+
+  - id: vb-missing-rate-limit-express-handler
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      This auth/login or AI Express route delegates directly to a handler function without
+      an inline rate-limiting middleware (e.g. `express-rate-limit`).
+    metadata:
+      vb_title: Possible missing rate limit on auth/AI route handler
+      vb_severity: medium
+      vb_confidence: medium
+      vb_heuristic: true
+      vb_fix: >-
+        Attach a rate limiter middleware before the handler (e.g. `router.post('/login', loginLimiter, handler)`).
+    patterns:
+      - pattern: "$APP.post($ROUTE, $HANDLER)"
+      - metavariable-regex:
+          metavariable: $ROUTE
+          regex: "(?i).*/(login|signin|signup|register|reset[-_]?password|forgot[-_]?password|otp|2fa|token|auth|chat|generate|ai|llm|prompt|completion).*"
+      - metavariable-regex:
+          metavariable: $HANDLER
+          regex: "^(?!.*(limit|Limit|throttle|Throttle|slowDown|function|\\(|=>)).+$"
+
+  - id: vb-flask-missing-rate-limit
+    languages: [python]
+    severity: WARNING
+    message: >-
+      This Flask auth, login, or AI endpoint does not appear to attach a rate limiter
+      decorator (e.g. Flask-Limiter `@limiter.limit(...)`).
+    metadata:
+      vb_title: Possible missing rate limit on Flask auth/AI route
+      vb_severity: medium
+      vb_confidence: medium
+      vb_heuristic: true
+      vb_fix: >-
+        Use Flask-Limiter (e.g. `@limiter.limit("5 per minute")`) on login, registration,
+        password reset, and paid AI endpoints.
+    patterns:
+      - pattern: |
+          @$APP.route($ROUTE, ...)
+          def $FUNC(...):
+              $...BODY
+      - metavariable-regex:
+          metavariable: $ROUTE
+          regex: "(?i).*/(login|signin|signup|register|reset[-_]?password|forgot[-_]?password|otp|2fa|token|auth|chat|generate|ai|llm|prompt|completion).*"
+      - pattern-not-inside: |
+          @$APP.route(...)
+          @limiter.limit(...)
+          def $FUNC(...):
+              ...
+      - pattern-not-regex: "(?si)(limiter|rate_?limit|throttle)"

@@ -63,6 +63,64 @@ rules:
           regex: "(?i).*/(admin|users?|accounts?|orders?|invoices?|payments?|baskets?|wallets?|profiles?)(/.*)?['\"]?$"
       - pattern-not-regex: "(?si)(req\\.user|req\\.auth|session\\.user|getSession|userId|authenticatedUser|isAdmin|requireAuth)"
 
+  - id: vb-express-external-handler-no-auth
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      This Express route attaches a single handler function without an inline authentication
+      middleware (e.g. `requireAuth`). Confirm the handler or an upstream `router.use(...)`
+      verifies authentication and ownership.
+    metadata:
+      vb_title: Possible missing auth middleware on Express route
+      vb_severity: medium
+      vb_confidence: low
+      vb_heuristic: true
+      vb_fix: >-
+        Attach authentication middleware before the handler (e.g. `router.post('/path', requireAuth, handler)`),
+        and verify record ownership inside the handler.
+    patterns:
+      - pattern-either:
+          - pattern: "$APP.delete($ROUTE, $HANDLER)"
+          - pattern: "$APP.put($ROUTE, $HANDLER)"
+          - pattern: "$APP.patch($ROUTE, $HANDLER)"
+          - pattern: "$APP.post($ROUTE, $HANDLER)"
+          - pattern: "$APP.get($ROUTE, $HANDLER)"
+      - metavariable-regex:
+          metavariable: $ROUTE
+          regex: "(?i)['\"]/(?:api/|app/|v\\d+/)?(admin|users?|accounts?|orders?|invoices?|payments?|baskets?|wallets?|profiles?|products?|bulkproducts|usersearch|ping|calc|redirect)(/.*)?['\"]$"
+      - metavariable-regex:
+          metavariable: $HANDLER
+          regex: "^(?!.*(auth|Auth|login|Login|admin|Admin|session|Session|function|\\(|=>)).+$"
+
+  - id: vb-flask-route-no-auth
+    languages: [python]
+    severity: WARNING
+    message: >-
+      This Flask route handles state-changing or sensitive requests without an obvious
+      `@login_required` decorator or `current_user`/`session` check.
+    metadata:
+      vb_title: Possible missing auth on Flask route
+      vb_severity: high
+      vb_confidence: medium
+      vb_heuristic: true
+      vb_fix: >-
+        Protect sensitive Flask routes with `@login_required` (Flask-Login) or a session/JWT
+        verification check, and scope queries by the authenticated user's ID.
+    patterns:
+      - pattern: |
+          @$APP.route($ROUTE, ...)
+          def $FUNC(...):
+              $...BODY
+      - metavariable-regex:
+          metavariable: $ROUTE
+          regex: "(?i)['\"]/(?:api/)?(admin|users?|accounts?|orders?|invoices?|payments?|profile|delete|update|create|edit)(/.*)?['\"]$"
+      - pattern-not-inside: |
+          @$APP.route(...)
+          @login_required
+          def $FUNC(...):
+              ...
+      - pattern-not-regex: "(?si)(@login_required|@jwt_required|current_user|session\\.get\\(['\"]user|g\\.user)"
+
   - id: vb-fastapi-route-no-auth-idor
     languages: [python]
     severity: WARNING

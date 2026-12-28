@@ -55,13 +55,27 @@ export function buildFixPlan(findings: Finding[]): FixPlanItem[] {
 }
 
 export function buildFullFixPrompt(scan: ScanDetail, plan: FixPlanItem[]): string {
+  const cov = scan.score_breakdown?.coverage;
+  const incomplete = [
+    ...(cov?.partial ?? []),
+    ...(cov?.not_checked ?? []),
+    ...(cov?.not_run ?? []),
+    ...(cov?.error ?? []),
+  ];
   const lines: string[] = [
     `Help me fix the security issues found by VibeBreaker in \`${scan.target_label}\`.`,
     `Score: ${scan.score ?? "N/A"}/100 (Original) · Active finding groups: ${plan.length}`,
+  ];
+  if (incomplete.length > 0) {
+    lines.push(
+      `⚠️ Incomplete coverage — these checks were partial, skipped, or errored: ${incomplete.join(", ")}. Do not assume this app is safe.`
+    );
+  }
+  lines.push(
     "",
     "Please address these in priority order, without changing unrelated behavior or hardcoding any secrets:",
-    "",
-  ];
+    ""
+  );
 
   plan.slice(0, 10).forEach((item, idx) => {
     lines.push(
@@ -95,6 +109,19 @@ export function buildMarkdownReport(scan: ScanDetail, plan: FixPlanItem[]): stri
   }
   if (scan.score_label) {
     lines.push(`- **Coverage status:** ${scan.score_label}`);
+  }
+  const cov = scan.score_breakdown?.coverage;
+  const incomplete = [
+    ...(cov?.partial ?? []),
+    ...(cov?.not_checked ?? []),
+    ...(cov?.not_run ?? []),
+    ...(cov?.error ?? []),
+  ];
+  if (incomplete.length > 0) {
+    lines.push(
+      "",
+      `> **⚠️ INCOMPLETE COVERAGE:** The following checks were partial, not checked, not run, or errored: \`${incomplete.join("`, `")}\`. **Do not read this score as "all clear" or safe.**`
+    );
   }
   lines.push(
     "",

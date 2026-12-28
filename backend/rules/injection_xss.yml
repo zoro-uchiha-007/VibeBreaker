@@ -16,6 +16,39 @@ rules:
     patterns:
       - pattern-regex: "(?i)\\.query\\s*\\(\\s*(?:`[^`]*(?:SELECT|INSERT|UPDATE|DELETE)[^`]*\\$\\{|[\"'][^\"']*(?:SELECT|INSERT|UPDATE|DELETE)[^\"']*[\"']\\s*\\+)"
 
+  - id: vb-js-sequelize-raw-sql
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      A Sequelize raw SQL query (`sequelize.query(...)`) appears to concatenate or
+      interpolate variables directly into SQL. This allows SQL injection if user input
+      reaches the query.
+    metadata:
+      vb_title: Potential Sequelize raw SQL injection
+      vb_severity: critical
+      vb_confidence: high
+      vb_fix: >-
+        Use Sequelize `replacements` (`sequelize.query("SELECT * FROM Users WHERE name = :n", { replacements: { n } })`)
+        or standard ORM methods (`Model.findAll({ where: ... })`).
+    patterns:
+      - pattern-regex: "(?i)sequelize\\.query\\s*\\(\\s*(?:`[^`]*(?:SELECT|INSERT|UPDATE|DELETE)[^`]*\\$\\{|[\"'][^\"']*(?:SELECT|INSERT|UPDATE|DELETE)[^\"']*[\"']\\s*\\+)"
+
+  - id: vb-py-sql-concat-or-percent-injection
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A SQL query is built with string concatenation (`+`) or `%` formatting inside
+      `execute()`. In Flask/Django/SQLAlchemy apps, this exposes the database to SQL injection.
+    metadata:
+      vb_title: Potential SQL injection in Python execute() (% or +)
+      vb_severity: critical
+      vb_confidence: high
+      vb_fix: >-
+        Use parameterized queries (`cursor.execute("SELECT * FROM users WHERE id = %s", (user_id,))`
+        or SQLAlchemy bound parameters `text("... :id").bindparams(id=user_id)`).
+    patterns:
+      - pattern-regex: "(?i)\\.execute\\s*\\(\\s*[\"'][^\"']*(?:SELECT|INSERT|UPDATE|DELETE)[^\"']*[\"']\\s*(?:%|\\+)"
+
   - id: vb-py-sql-fstring-injection
     languages: [python]
     severity: ERROR
