@@ -6,7 +6,9 @@ import { execFileSync } from "child_process";
 
 const SHOT_DIR = path.resolve(__dirname, "../../test-results/screenshots");
 const REPO_ROOT = path.resolve(__dirname, "../../..");
-const PY_EXE = path.join(REPO_ROOT, "backend", ".venv", "Scripts", "python.exe");
+const WIN_PY = path.join(REPO_ROOT, "backend", ".venv", "Scripts", "python.exe");
+const UNIX_PY = path.join(REPO_ROOT, "backend", ".venv", "bin", "python");
+const PY_EXE = process.env.PY_EXE || (fs.existsSync(WIN_PY) ? WIN_PY : fs.existsSync(UNIX_PY) ? UNIX_PY : "python3");
 
 function makeTestZips(): { groupedZip: string; compareZip: string; emptyZip: string } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vb_e2e_zips_"));

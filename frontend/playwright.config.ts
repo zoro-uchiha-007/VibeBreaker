@@ -8,7 +8,9 @@ const runId = `${Date.now()}_${process.pid}`;
 const tempScanDir = path.join(repoRoot, "backend", "tmp_scans_test", `pw_${runId}`);
 const tempDbPath = path.join(tempScanDir, "vibebreaker_playwright_e2e.db").replace(/\\/g, "/");
 fs.mkdirSync(tempScanDir, { recursive: true });
-const pyExe = path.join(repoRoot, "backend", ".venv", "Scripts", "python.exe");
+const winPy = path.join(repoRoot, "backend", ".venv", "Scripts", "python.exe");
+const unixPy = path.join(repoRoot, "backend", ".venv", "bin", "python");
+const pyExe = process.env.PY_EXE || (fs.existsSync(winPy) ? winPy : fs.existsSync(unixPy) ? unixPy : "python3");
 
 export default defineConfig({
   testDir: "./tests/e2e",
